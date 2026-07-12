@@ -1,46 +1,70 @@
 import { Link, router } from "expo-router";
 import { useState } from "react";
 import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
+  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
+import AuthShell from "../../components/AuthShell";
+import PasswordInput from "../../components/PasswordInput";
 import { registerUser } from "../../services/authService";
 
 export default function RegisterScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [passwordAgain, setPasswordAgain] = useState("");
+  const [passwordAgain, setPasswordAgain] =
+    useState("");
+  const [acceptedTerms, setAcceptedTerms] =
+    useState(false);
+  const [errorMessage, setErrorMessage] =
+    useState("");
   const [loading, setLoading] = useState(false);
 
   const handleRegister = async () => {
-    if (!email.trim() || !password || !passwordAgain) {
-      Alert.alert(
-        "Eksik Bilgi",
+    setErrorMessage("");
+
+    if (
+      !email.trim() ||
+      !password ||
+      !passwordAgain
+    ) {
+      setErrorMessage(
         "Lütfen bütün alanları doldurun."
       );
       return;
     }
 
+    if (
+      !email.includes("@") ||
+      !email.includes(".")
+    ) {
+      setErrorMessage(
+        "Geçerli bir e-posta adresi girin."
+      );
+      return;
+    }
+
     if (password.length < 6) {
-      Alert.alert(
-        "Şifre Çok Kısa",
-        "Şifreniz en az 6 karakter olmalıdır."
+      setErrorMessage(
+        "Şifre en az 6 karakter olmalıdır."
       );
       return;
     }
 
     if (password !== passwordAgain) {
-      Alert.alert(
-        "Şifreler Uyuşmuyor",
-        "Girdiğiniz şifreler aynı değil."
+      setErrorMessage(
+        "Girdiğiniz şifreler birbiriyle aynı değil."
+      );
+      return;
+    }
+
+    if (!acceptedTerms) {
+      setErrorMessage(
+        "Kullanım koşullarını ve gizlilik politikasını kabul etmelisiniz."
       );
       return;
     }
@@ -50,147 +74,150 @@ export default function RegisterScreen() {
 
       await registerUser(email, password);
 
-      Alert.alert(
-        "Kayıt Başarılı",
-        "Hesabınız oluşturuldu.",
-        [
-          {
-            text: "Devam Et",
-            onPress: () => router.replace("/(app)"),
-          },
-        ]
-      );
-  } catch (error: any) {
-  console.log(
-    "Kayıt hatası:",
-    error?.code,
-    error?.message
-  );
-
-  if (error?.code === "auth/email-already-in-use") {
-    Alert.alert(
-      "Kullanıcı Zaten Kayıtlı",
-      "Bu e-posta adresiyle daha önce hesap oluşturulmuş."
-    );
-  } else if (error?.code === "auth/invalid-email") {
-    Alert.alert(
-      "Geçersiz E-posta",
-      "Geçerli bir e-posta adresi girin."
-    );
-  } else if (error?.code === "auth/weak-password") {
-    Alert.alert(
-      "Zayıf Şifre",
-      "Daha güçlü bir şifre belirleyin."
-    );
-  } else if (error?.code === "permission-denied") {
-    Alert.alert(
-      "Veritabanı İzni Yok",
-      "Firestore kuralları profil oluşturmaya izin vermiyor."
-    );
-  } else {
-    Alert.alert(
-      "Kayıt Başarısız",
-      `Hata: ${error?.code ?? error?.message ?? "Bilinmeyen hata"}`
-    );
-  }
-} finally {
-  setLoading(false);
-}
+      router.replace("/(auth)/verify-email");
+    } catch (error: any) {
+      if (
+        error?.code ===
+        "auth/email-already-in-use"
+      ) {
+        setErrorMessage(
+          "Bu e-posta adresiyle daha önce hesap oluşturulmuş."
+        );
+      } else if (
+        error?.code === "auth/invalid-email"
+      ) {
+        setErrorMessage(
+          "Geçerli bir e-posta adresi girin."
+        );
+      } else if (
+        error?.code === "auth/weak-password"
+      ) {
+        setErrorMessage(
+          "Daha güçlü bir şifre belirleyin."
+        );
+      } else if (
+        error?.code === "permission-denied"
+      ) {
+        setErrorMessage(
+          "Veritabanı profil oluşturmaya izin vermedi."
+        );
+      } else {
+        setErrorMessage(
+          `Hesap oluşturulamadı: ${
+            error?.code ?? "Bilinmeyen hata"
+          }`
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+    <AuthShell title="Kayıt Ol">
+      <TextInput
+        style={styles.input}
+        placeholder="E-posta"
+        placeholderTextColor="#888888"
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="next"
+        value={email}
+        onChangeText={setEmail}
+      />
+
+      <PasswordInput
+        value={password}
+        onChangeText={setPassword}
+        placeholder="Şifre"
+        returnKeyType="next"
+      />
+
+      <PasswordInput
+        value={passwordAgain}
+        onChangeText={setPasswordAgain}
+        placeholder="Şifre Tekrar"
+        onSubmitEditing={handleRegister}
+      />
+
+      <Pressable
+        style={styles.termsRow}
+        onPress={() =>
+          setAcceptedTerms(!acceptedTerms)
+        }
       >
-        <View style={styles.form}>
-          <Text style={styles.applicationName}>bistTrade</Text>
-          <Text style={styles.title}>Kayıt Ol</Text>
-
-          <TextInput
-            style={styles.input}
-            placeholder="E-posta"
-            placeholderTextColor="#888888"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={email}
-            onChangeText={setEmail}
-          />
-
-          <TextInput
-            style={styles.input}
-            placeholder="Şifre"
-            placeholderTextColor="#888888"
-            secureTextEntry
-            value={password}
-            onChangeText={setPassword}
-          />
-
-          <TextInput
-            style={styles.input}
-            placeholder="Şifre Tekrar"
-            placeholderTextColor="#888888"
-            secureTextEntry
-            value={passwordAgain}
-            onChangeText={setPasswordAgain}
-          />
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.mainButton,
-              pressed && styles.pressed,
-              loading && styles.disabled,
-            ]}
-            onPress={handleRegister}
-            disabled={loading}
-          >
-            <Text style={styles.mainButtonText}>
-              {loading
-                ? "Hesap oluşturuluyor..."
-                : "Hesap Oluştur"}
-            </Text>
-          </Pressable>
-
-          <Link href="/(auth)/login" style={styles.link}>
-            Giriş ekranına dön
-          </Link>
+        <View
+          style={[
+            styles.checkbox,
+            acceptedTerms &&
+              styles.checkboxSelected,
+          ]}
+        >
+          {acceptedTerms ? (
+            <Text style={styles.checkmark}>✓</Text>
+          ) : null}
         </View>
 
-        <Text style={styles.producer}>
-          Produced by Erdal Deniz Özbey
+        <Text style={styles.termsText}>
+          Gizlilik politikasını ve kullanım
+          koşullarını kabul ediyorum.
         </Text>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      </Pressable>
+
+      {errorMessage ? (
+        <Text style={styles.errorText}>
+          {errorMessage}
+        </Text>
+      ) : null}
+
+      <Pressable
+        style={({ pressed }) => [
+          styles.mainButton,
+          pressed && styles.pressed,
+          loading && styles.disabled,
+        ]}
+        onPress={handleRegister}
+        disabled={loading}
+      >
+        {loading ? (
+          <ActivityIndicator color="#ffffff" />
+        ) : (
+          <Text style={styles.mainButtonText}>
+            Hesap Oluştur
+          </Text>
+        )}
+      </Pressable>
+
+      <Link
+        href="/(auth)/login"
+        style={styles.link}
+      >
+        Giriş ekranına dön
+      </Link>
+
+      <View style={styles.legalRow}>
+        <Link
+          href="/legal/privacy"
+          style={styles.legalLink}
+        >
+          Gizlilik Politikası
+        </Link>
+
+        <Text style={styles.separator}>•</Text>
+
+        <Link
+          href="/legal/terms"
+          style={styles.legalLink}
+        >
+          Kullanım Koşulları
+        </Link>
+      </View>
+    </AuthShell>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#f7f8fa",
-  },
-  container: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 28,
-  },
-  form: {
-    width: "100%",
-  },
-  applicationName: {
-    fontSize: 36,
-    fontWeight: "800",
-    color: "#111111",
-    marginBottom: 10,
-  },
-  title: {
-    fontSize: 23,
-    fontWeight: "600",
-    color: "#353535",
-    marginBottom: 28,
-  },
   input: {
     height: 54,
     backgroundColor: "#ffffff",
@@ -202,14 +229,49 @@ const styles = StyleSheet.create({
     color: "#111111",
     marginBottom: 14,
   },
-  mainButton: {
-    height: 54,
-    borderRadius: 12,
-    backgroundColor: "#111111",
+  termsRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 16,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: "#777777",
     justifyContent: "center",
     alignItems: "center",
-    marginTop: 8,
-    marginBottom: 20,
+    marginRight: 9,
+    backgroundColor: "#ffffff",
+  },
+  checkboxSelected: {
+    backgroundColor: "#111111",
+    borderColor: "#111111",
+  },
+  checkmark: {
+    color: "#ffffff",
+    fontWeight: "800",
+  },
+  termsText: {
+    flex: 1,
+    color: "#555555",
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  errorText: {
+    color: "#c62828",
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 14,
+  },
+  mainButton: {
+    height: 54,
+    backgroundColor: "#111111",
+    borderRadius: 12,
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 18,
   },
   mainButtonText: {
     color: "#ffffff",
@@ -220,20 +282,26 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   disabled: {
-    opacity: 0.5,
+    opacity: 0.55,
   },
   link: {
     color: "#315efb",
+    textAlign: "center",
     fontSize: 15,
     fontWeight: "600",
-    textAlign: "center",
     paddingVertical: 8,
   },
-  producer: {
-    position: "absolute",
-    right: 18,
-    bottom: 12,
-    color: "#888888",
-    fontSize: 11,
+  legalRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    marginTop: 22,
+  },
+  legalLink: {
+    color: "#777777",
+    fontSize: 12,
+  },
+  separator: {
+    color: "#999999",
+    marginHorizontal: 8,
   },
 });

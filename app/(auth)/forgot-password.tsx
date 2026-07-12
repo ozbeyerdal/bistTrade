@@ -1,6 +1,7 @@
 import { Link } from "expo-router";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -37,25 +38,25 @@ export default function ForgotPasswordScreen() {
         "Şifre yenileme bağlantısı e-posta adresinize gönderildi."
       );
     } catch (error: any) {
-  console.log("Şifre sıfırlama hatası:", error.code, error.message);
-
-  if (error?.code === "auth/invalid-email") {
-    Alert.alert(
-      "Geçersiz E-posta",
-      "Geçerli bir e-posta adresi girin."
-    );
-  } else if (error?.code === "auth/too-many-requests") {
-    Alert.alert(
-      "Çok Fazla Deneme",
-      "Bir süre bekleyip yeniden deneyin."
-    );
-  } else {
-    Alert.alert(
-      "İşlem Başarısız",
-      `Hata kodu: ${error?.code ?? "Bilinmeyen hata"}`
-    );
-  }
-} finally {
+      if (error?.code === "auth/invalid-email") {
+        Alert.alert(
+          "Geçersiz E-posta",
+          "Geçerli bir e-posta adresi girin."
+        );
+      } else if (
+        error?.code === "auth/too-many-requests"
+      ) {
+        Alert.alert(
+          "Çok Fazla Deneme",
+          "Bir süre bekleyip yeniden deneyin."
+        );
+      } else {
+        Alert.alert(
+          "İşlem Başarısız",
+          "E-posta adresini kontrol edip yeniden deneyin."
+        );
+      }
+    } finally {
       setLoading(false);
     }
   };
@@ -67,8 +68,13 @@ export default function ForgotPasswordScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <View style={styles.form}>
-          <Text style={styles.applicationName}>bistTrade</Text>
-          <Text style={styles.title}>Şifremi Unuttum</Text>
+          <Text style={styles.applicationName}>
+            bistTrade
+          </Text>
+
+          <Text style={styles.title}>
+            Şifremi Unuttum
+          </Text>
 
           <Text style={styles.description}>
             Şifre yenileme bağlantısı için kayıtlı e-posta
@@ -82,8 +88,10 @@ export default function ForgotPasswordScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="done"
             value={email}
             onChangeText={setEmail}
+            onSubmitEditing={handleResetPassword}
           />
 
           <Pressable
@@ -95,14 +103,19 @@ export default function ForgotPasswordScreen() {
             onPress={handleResetPassword}
             disabled={loading}
           >
-            <Text style={styles.mainButtonText}>
-              {loading
-                ? "Gönderiliyor..."
-                : "Bağlantı Gönder"}
-            </Text>
+            {loading ? (
+              <ActivityIndicator color="#ffffff" />
+            ) : (
+              <Text style={styles.mainButtonText}>
+                Bağlantı Gönder
+              </Text>
+            )}
           </Pressable>
 
-          <Link href="/(auth)/login" style={styles.link}>
+          <Link
+            href="/(auth)/login"
+            style={styles.link}
+          >
             Giriş ekranına dön
           </Link>
         </View>
@@ -116,32 +129,38 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#f7f8fa",
   },
+
   container: {
     flex: 1,
     justifyContent: "center",
     paddingHorizontal: 28,
   },
+
   form: {
     width: "100%",
   },
+
   applicationName: {
     fontSize: 36,
     fontWeight: "800",
     color: "#111111",
     marginBottom: 10,
   },
+
   title: {
     fontSize: 23,
     fontWeight: "600",
     color: "#353535",
     marginBottom: 18,
   },
+
   description: {
     fontSize: 15,
     lineHeight: 22,
     color: "#666666",
     marginBottom: 22,
   },
+
   input: {
     height: 54,
     backgroundColor: "#ffffff",
@@ -153,6 +172,7 @@ const styles = StyleSheet.create({
     color: "#111111",
     marginBottom: 14,
   },
+
   mainButton: {
     height: 54,
     borderRadius: 12,
@@ -162,17 +182,21 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 20,
   },
+
   mainButtonText: {
     color: "#ffffff",
     fontSize: 17,
     fontWeight: "700",
   },
+
   pressed: {
     opacity: 0.7,
   },
+
   disabled: {
     opacity: 0.5,
   },
+
   link: {
     color: "#315efb",
     fontSize: 15,

@@ -41,3 +41,16 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Firebase Admin credentials
+firebase-admin-key.json
+serviceAccountKey.json
+*serviceAccount*.json
+
+# Logs
+*.log

@@ -8,7 +8,6 @@ import {
   signOut,
   User,
 } from "firebase/auth";
-
 import {
   doc,
   getDoc,
@@ -17,6 +16,18 @@ import {
 } from "firebase/firestore";
 
 import { auth, db } from "../firebaseConfig";
+
+export type AppError = {
+  code: string;
+  message: string;
+};
+
+const createAppError = (
+  code: string,
+  message: string
+): AppError => {
+  return { code, message };
+};
 
 export const registerUser = async (
   email: string,
@@ -40,7 +51,6 @@ export const registerUser = async (
       displayName: "",
       role: "user",
       isBlocked: false,
-      emailVerified: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -53,7 +63,7 @@ export const registerUser = async (
       await deleteUser(user);
     } catch (deleteError) {
       console.log(
-        "Yarım kalan kullanıcı silinemedi:",
+        "Yarım kalan hesap silinemedi:",
         deleteError
       );
     }
@@ -73,52 +83,93 @@ export const loginUser = async (
       password
     );
 
-  const profileReference = doc(
-    db,
-    "users",
-    userCredential.user.uid
-  );
+  const user = userCredential.user;
 
-  const profileSnapshot = await getDoc(profileReference);
+  try {
+    await reload(user);
 
-  if (!profileSnapshot.exists()) {
-    await signOut(auth);
+    const profileSnapshot = await getDoc(
+      doc(db, "users", user.uid)
+    );
 
-    throw {
-      code: "app/profile-not-found",
-      message: "Kullanıcı profili bulunamadı.",
-    };
+    if (!profileSnapshot.exists()) {
+      await signOut(auth);
+
+      throw createAppError(
+        "app/profile-not-found",
+        "Kullanıcı profili bulunamadı."
+      );
+    }
+
+    const profile = profileSnapshot.data();
+
+    if (profile.isBlocked === true) {
+      await signOut(auth);
+
+      throw createAppError(
+        "app/user-blocked",
+        "Bu kullanıcı hesabı engellenmiş."
+      );
+    }
+
+    return userCredential;
+  } catch (error: any) {
+    if (
+      error?.code !== "app/profile-not-found" &&
+      error?.code !== "app/user-blocked"
+    ) {
+      try {
+        await signOut(auth);
+      } catch {}
+    }
+
+    throw error;
+  }
+};
+
+export const resendVerificationEmail = async () => {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw createAppError(
+      "app/no-current-user",
+      "Aktif kullanıcı bulunamadı."
+    );
   }
 
-  const profile = profileSnapshot.data();
+  await reload(user);
 
-  if (profile.isBlocked === true) {
-    await signOut(auth);
-
-    throw {
-      code: "app/user-blocked",
-      message: "Kullanıcı hesabı engellenmiş.",
-    };
+  if (user.emailVerified) {
+    return;
   }
 
-  await reload(userCredential.user);
+  await sendEmailVerification(user);
+};
 
-  return userCredential;
+export const refreshEmailVerification = async () => {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw createAppError(
+      "app/no-current-user",
+      "Aktif kullanıcı bulunamadı."
+    );
+  }
+
+  await reload(user);
+
+  return user.emailVerified;
 };
 
 export const checkCurrentUserStatus = async (
   user: User
-) => {
+): Promise<boolean> => {
   try {
     await reload(user);
 
-    const profileReference = doc(
-      db,
-      "users",
-      user.uid
+    const profileSnapshot = await getDoc(
+      doc(db, "users", user.uid)
     );
-
-    const profileSnapshot = await getDoc(profileReference);
 
     if (!profileSnapshot.exists()) {
       await signOut(auth);
@@ -140,7 +191,10 @@ export const checkCurrentUserStatus = async (
       error?.message
     );
 
-    await signOut(auth);
+    try {
+      await signOut(auth);
+    } catch {}
+
     return false;
   }
 };
@@ -148,12 +202,12 @@ export const checkCurrentUserStatus = async (
 export const resetUserPassword = async (
   email: string
 ) => {
-  return sendPasswordResetEmail(
+  await sendPasswordResetEmail(
     auth,
     email.trim().toLowerCase()
   );
 };
 
 export const logoutUser = async () => {
-  return signOut(auth);
+  await signOut(auth);
 };
