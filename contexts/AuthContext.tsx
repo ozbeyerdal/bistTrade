@@ -1,7 +1,12 @@
 import {
   onAuthStateChanged,
+  signOut,
   User,
 } from "firebase/auth";
+import {
+  doc,
+  onSnapshot,
+} from "firebase/firestore";
 import {
   createContext,
   ReactNode,
@@ -9,16 +14,8 @@ import {
   useEffect,
   useState,
 } from "react";
-import {
-  AppState,
-  AppStateStatus,
-} from "react-native";
 
-import { auth } from "../firebaseConfig";
-import {
-  checkCurrentUserStatus,
-  refreshEmailVerification,
-} from "../services/authService";
+import { auth, db } from "../firebaseConfig";
 
 type AuthContextType = {
   user: User | null;
@@ -39,10 +36,13 @@ type AuthProviderProps = {
 export function AuthProvider({
   children,
 }: AuthProviderProps) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(
+    null
+  );
+
   const [loading, setLoading] = useState(true);
 
-  const refreshUser = async () => {
+  const refreshUser = async (): Promise<User | null> => {
     const currentUser = auth.currentUser;
 
     if (!currentUser) {
@@ -50,60 +50,101 @@ export function AuthProvider({
       return null;
     }
 
-    const isActive =
-      await checkCurrentUserStatus(currentUser);
+    try {
+      await currentUser.reload();
 
-    if (!isActive) {
+      const refreshedUser = auth.currentUser;
+
+      setUser(refreshedUser);
+
+      return refreshedUser;
+    } catch {
+      await signOut(auth);
       setUser(null);
+
       return null;
     }
-
-    await refreshEmailVerification();
-
-    setUser(auth.currentUser);
-
-    return auth.currentUser;
   };
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(
+    let unsubscribeProfile:
+      | (() => void)
+      | undefined;
+
+    const unsubscribeAuth = onAuthStateChanged(
       auth,
-      async (firebaseUser) => {
+      (firebaseUser) => {
+        if (unsubscribeProfile) {
+          unsubscribeProfile();
+          unsubscribeProfile = undefined;
+        }
+
         if (!firebaseUser) {
           setUser(null);
           setLoading(false);
           return;
         }
 
-        const isActive =
-          await checkCurrentUserStatus(firebaseUser);
+        const profileReference = doc(
+          db,
+          "users",
+          firebaseUser.uid
+        );
 
-        setUser(isActive ? auth.currentUser : null);
-        setLoading(false);
+        unsubscribeProfile = onSnapshot(
+          profileReference,
+          async (profileSnapshot) => {
+            if (!profileSnapshot.exists()) {
+              try {
+                await signOut(auth);
+              } finally {
+                setUser(null);
+                setLoading(false);
+              }
+
+              return;
+            }
+
+            const profile = profileSnapshot.data();
+
+            if (profile.isBlocked === true) {
+              try {
+                await signOut(auth);
+              } finally {
+                setUser(null);
+                setLoading(false);
+              }
+
+              return;
+            }
+
+            setUser(auth.currentUser);
+            setLoading(false);
+          },
+          async (error) => {
+            console.log(
+              "Kullanıcı profili dinleme hatası:",
+              error
+            );
+
+            try {
+              await signOut(auth);
+            } finally {
+              setUser(null);
+              setLoading(false);
+            }
+          }
+        );
       }
     );
 
-    return unsubscribe;
-  }, []);
+    return () => {
+      unsubscribeAuth();
 
-  useEffect(() => {
-    const handleAppStateChange = async (
-      nextState: AppStateStatus
-    ) => {
-      if (
-        nextState === "active" &&
-        auth.currentUser
-      ) {
-        await refreshUser();
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
       }
     };
-
-    const subscription = AppState.addEventListener(
-      "change",
-      handleAppStateChange
-    );
-
-    return () => subscription.remove();
   }, []);
 
   return (
@@ -119,6 +160,6 @@ export function AuthProvider({
   );
 }
 
-export function useAuth() {
+export function useAuth(): AuthContextType {
   return useContext(AuthContext);
 }

@@ -7,6 +7,7 @@ import {
   signInWithEmailAndPassword,
   signOut,
   User,
+  UserCredential,
 } from "firebase/auth";
 import {
   doc,
@@ -22,17 +23,20 @@ export type AppError = {
   message: string;
 };
 
-const createAppError = (
+function createAppError(
   code: string,
   message: string
-): AppError => {
-  return { code, message };
-};
+): AppError {
+  return {
+    code,
+    message,
+  };
+}
 
-export const registerUser = async (
+export async function registerUser(
   email: string,
   password: string
-) => {
+): Promise<UserCredential> {
   const normalizedEmail = email.trim().toLowerCase();
 
   const userCredential =
@@ -63,33 +67,39 @@ export const registerUser = async (
       await deleteUser(user);
     } catch (deleteError) {
       console.log(
-        "Yarım kalan hesap silinemedi:",
+        "Yarım kalan kullanıcı silinemedi:",
         deleteError
       );
     }
 
     throw error;
   }
-};
+}
 
-export const loginUser = async (
+export async function loginUser(
   email: string,
   password: string
-) => {
+): Promise<UserCredential> {
+  const normalizedEmail = email.trim().toLowerCase();
+
   const userCredential =
     await signInWithEmailAndPassword(
       auth,
-      email.trim().toLowerCase(),
+      normalizedEmail,
       password
     );
 
-  const user = userCredential.user;
-
   try {
-    await reload(user);
+    await reload(userCredential.user);
+
+    const profileReference = doc(
+      db,
+      "users",
+      userCredential.user.uid
+    );
 
     const profileSnapshot = await getDoc(
-      doc(db, "users", user.uid)
+      profileReference
     );
 
     if (!profileSnapshot.exists()) {
@@ -108,16 +118,13 @@ export const loginUser = async (
 
       throw createAppError(
         "app/user-blocked",
-        "Bu kullanıcı hesabı engellenmiş."
+        "Bu kullanıcı hesabı engellenmiştir."
       );
     }
 
     return userCredential;
   } catch (error: any) {
-    if (
-      error?.code !== "app/profile-not-found" &&
-      error?.code !== "app/user-blocked"
-    ) {
+    if (auth.currentUser) {
       try {
         await signOut(auth);
       } catch {}
@@ -125,45 +132,11 @@ export const loginUser = async (
 
     throw error;
   }
-};
+}
 
-export const resendVerificationEmail = async () => {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw createAppError(
-      "app/no-current-user",
-      "Aktif kullanıcı bulunamadı."
-    );
-  }
-
-  await reload(user);
-
-  if (user.emailVerified) {
-    return;
-  }
-
-  await sendEmailVerification(user);
-};
-
-export const refreshEmailVerification = async () => {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw createAppError(
-      "app/no-current-user",
-      "Aktif kullanıcı bulunamadı."
-    );
-  }
-
-  await reload(user);
-
-  return user.emailVerified;
-};
-
-export const checkCurrentUserStatus = async (
+export async function checkCurrentUserStatus(
   user: User
-): Promise<boolean> => {
+): Promise<boolean> {
   try {
     await reload(user);
 
@@ -176,7 +149,20 @@ export const checkCurrentUserStatus = async (
       return false;
     }
 
-    const profile = profileSnapshot.data();
+const profile = profileSnapshot.data();
+
+console.log("UID:", auth.currentUser?.uid);
+console.log("PROFILE:", profile);
+console.log("isBlocked:", profile.isBlocked);
+
+if (profile.isBlocked === true) {
+  await signOut(auth);
+
+  throw createAppError(
+    "app/user-blocked",
+    "Bu kullanıcı hesabı engellenmiştir."
+  );
+}
 
     if (profile.isBlocked === true) {
       await signOut(auth);
@@ -197,17 +183,49 @@ export const checkCurrentUserStatus = async (
 
     return false;
   }
-};
+}
 
-export const resetUserPassword = async (
+export async function resendVerificationEmail(): Promise<void> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw createAppError(
+      "app/no-current-user",
+      "Aktif kullanıcı bulunamadı."
+    );
+  }
+
+  await reload(user);
+
+  if (!user.emailVerified) {
+    await sendEmailVerification(user);
+  }
+}
+
+export async function refreshEmailVerification(): Promise<boolean> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw createAppError(
+      "app/no-current-user",
+      "Aktif kullanıcı bulunamadı."
+    );
+  }
+
+  await reload(user);
+
+  return user.emailVerified;
+}
+
+export async function resetUserPassword(
   email: string
-) => {
+): Promise<void> {
   await sendPasswordResetEmail(
     auth,
     email.trim().toLowerCase()
   );
-};
+}
 
-export const logoutUser = async () => {
+export async function logoutUser(): Promise<void> {
   await signOut(auth);
-};
+}

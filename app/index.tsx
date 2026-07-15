@@ -1,5 +1,9 @@
-import { Redirect, router } from "expo-router";
 import {
+  Redirect,
+  router,
+} from "expo-router";
+import {
+  ActivityIndicator,
   Alert,
   Pressable,
   StyleSheet,
@@ -14,20 +18,6 @@ import { logoutUser } from "../services/authService";
 export default function HomeScreen() {
   const { user, loading } = useAuth();
 
-  if (loading) {
-    return null;
-  }
-
-  if (!user) {
-    return <Redirect href="/(auth)/login" />;
-  }
-
-  if (!user.emailVerified) {
-    return (
-      <Redirect href="/(auth)/verify-email" />
-    );
-  }
-
   const handleLogout = async () => {
     try {
       await logoutUser();
@@ -40,10 +30,38 @@ export default function HomeScreen() {
     }
   };
 
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" />
+
+          <Text style={styles.loadingText}>
+            Hesap kontrol ediliyor...
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!user) {
+    return (
+      <Redirect href="/(auth)/login" />
+    );
+  }
+
+  if (!user.emailVerified) {
+    return (
+      <Redirect href="/(auth)/verify-email" />
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
-        <Text style={styles.title}>bistTrade</Text>
+        <Text style={styles.title}>
+          bistTrade
+        </Text>
 
         <Text style={styles.subtitle}>
           Ana uygulama ekranına hoş geldin.
@@ -54,8 +72,8 @@ export default function HomeScreen() {
         </Text>
 
         <Text style={styles.description}>
-          BIST özelliklerini artık bu ekranın
-          üzerine kuracağız.
+          BIST özelliklerini bu ekranın üzerine
+          kuracağız.
         </Text>
 
         <Pressable
@@ -83,18 +101,33 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#f7f8fa",
   },
+
+  loadingContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  loadingText: {
+    marginTop: 14,
+    fontSize: 15,
+    color: "#666666",
+  },
+
   container: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: 28,
   },
+
   title: {
     fontSize: 36,
     fontWeight: "800",
     color: "#111111",
     marginBottom: 12,
   },
+
   subtitle: {
     fontSize: 20,
     fontWeight: "600",
@@ -102,12 +135,14 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 10,
   },
+
   email: {
     color: "#315efb",
     fontSize: 15,
     fontWeight: "600",
     marginBottom: 18,
   },
+
   description: {
     color: "#666666",
     fontSize: 15,
@@ -115,6 +150,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 24,
   },
+
   logoutButton: {
     width: "100%",
     height: 54,
@@ -124,14 +160,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
+
   logoutText: {
     color: "#111111",
     fontSize: 17,
     fontWeight: "700",
   },
+
   pressed: {
     opacity: 0.6,
   },
+
   producer: {
     position: "absolute",
     right: 18,
