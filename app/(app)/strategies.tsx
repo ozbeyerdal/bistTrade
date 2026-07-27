@@ -30,177 +30,139 @@ import {
 type IndicatorOption = {
   name: string;
   defaultPeriod: number;
-  defaultTarget: number;
+  requiresPeriod: boolean;
 };
 
-const indicators: IndicatorOption[] = [
-  {
-    name: "RSI",
-    defaultPeriod: 14,
-    defaultTarget: 30,
-  },
-  {
-    name: "WaveTrend",
-    defaultPeriod: 10,
-    defaultTarget: 0,
-  },
-  {
-    name: "MACD",
-    defaultPeriod: 12,
-    defaultTarget: 0,
-  },
-  {
-    name: "SMA",
-    defaultPeriod: 50,
-    defaultTarget: 0,
-  },
-  {
-    name: "EMA",
-    defaultPeriod: 50,
-    defaultTarget: 0,
-  },
-  {
-    name: "Bollinger",
-    defaultPeriod: 20,
-    defaultTarget: 0,
-  },
-  {
-    name: "Stochastic RSI",
-    defaultPeriod: 14,
-    defaultTarget: 20,
-  },
-  {
-    name: "Parabolic SAR",
-    defaultPeriod: 14,
-    defaultTarget: 0,
-  },
-  {
-    name: "Ichimoku",
-    defaultPeriod: 26,
-    defaultTarget: 0,
-  },
-  {
-    name: "SuperTrend",
-    defaultPeriod: 10,
-    defaultTarget: 0,
-  },
-  {
-    name: "MFI",
-    defaultPeriod: 14,
-    defaultTarget: 20,
-  },
-  {
-    name: "Fisher",
-    defaultPeriod: 10,
-    defaultTarget: 0,
-  },
+type RightMode = "value" | "indicator";
+type AnyOperand =
+  | StrategyCondition["left"]
+  | StrategyCondition["right"];
+
+const INDICATORS: IndicatorOption[] = [
+  { name: "Close", defaultPeriod: 1, requiresPeriod: false },
+  { name: "RSI", defaultPeriod: 14, requiresPeriod: true },
+  { name: "SMA", defaultPeriod: 20, requiresPeriod: true },
+  { name: "EMA", defaultPeriod: 20, requiresPeriod: true },
+  { name: "MACD", defaultPeriod: 12, requiresPeriod: false },
+  { name: "MACD Signal", defaultPeriod: 9, requiresPeriod: false },
+  { name: "MACD Histogram", defaultPeriod: 9, requiresPeriod: false },
+  { name: "Bollinger Upper", defaultPeriod: 20, requiresPeriod: true },
+  { name: "Bollinger Middle", defaultPeriod: 20, requiresPeriod: true },
+  { name: "Bollinger Lower", defaultPeriod: 20, requiresPeriod: true },
 ];
 
-const operators: {
+const OPERATORS: Array<{
   value: StrategyOperator;
   label: string;
-}[] = [
-  {
-    value: "<",
-    label: "Küçüktür",
-  },
-  {
-    value: "<=",
-    label: "Küçük veya eşittir",
-  },
-  {
-    value: ">",
-    label: "Büyüktür",
-  },
-  {
-    value: ">=",
-    label: "Büyük veya eşittir",
-  },
-  {
-    value: "==",
-    label: "Eşittir",
-  },
-  {
-    value: "crossesAbove",
-    label: "Yukarı keser",
-  },
-  {
-    value: "crossesBelow",
-    label: "Aşağı keser",
-  },
+}> = [
+  { value: "<", label: "Küçüktür" },
+  { value: "<=", label: "Küçük veya eşittir" },
+  { value: ">", label: "Büyüktür" },
+  { value: ">=", label: "Büyük veya eşittir" },
+  { value: "==", label: "Eşittir" },
+  { value: "crossesAbove", label: "Yukarı keser" },
+  { value: "crossesBelow", label: "Aşağı keser" },
 ];
 
 function createConditionId(): string {
-  return `${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2, 9)}`;
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function getOperatorLabel(
-  operator: StrategyOperator
-): string {
+function getIndicatorOption(name: string): IndicatorOption {
+  return INDICATORS.find((item) => item.name === name) ?? INDICATORS[0];
+}
+
+function getOperatorLabel(operator: StrategyOperator): string {
+  return OPERATORS.find((item) => item.value === operator)?.label ?? operator;
+}
+
+function isIndicatorOperand(
+  operand: AnyOperand
+): operand is AnyOperand & { indicator: string; period: number } {
   return (
-    operators.find(
-      (item) => item.value === operator
-    )?.label ?? operator
+    typeof operand === "object" &&
+    operand !== null &&
+    "indicator" in operand &&
+    typeof operand.indicator === "string" &&
+    "period" in operand &&
+    typeof operand.period === "number"
   );
 }
 
-function getIndicatorOption(
-  indicatorName: string
-): IndicatorOption {
+function isValueOperand(
+  operand: AnyOperand
+): operand is AnyOperand & { value: number } {
   return (
-    indicators.find(
-      (indicator) =>
-        indicator.name === indicatorName
-    ) ?? indicators[0]
+    typeof operand === "object" &&
+    operand !== null &&
+    "value" in operand &&
+    typeof operand.value === "number"
   );
+}
+
+function createIndicatorOperand(
+  option: IndicatorOption,
+  periodText: string
+): StrategyCondition["left"] {
+  return {
+    type: "indicator",
+    indicator: option.name,
+    period: option.requiresPeriod
+      ? Number(periodText)
+      : option.defaultPeriod,
+  } as StrategyCondition["left"];
+}
+
+function createValueOperand(value: number): StrategyCondition["right"] {
+  return {
+    type: "value",
+    value,
+  } as StrategyCondition["right"];
+}
+
+function getOperandLabel(operand: AnyOperand): string {
+  if (isIndicatorOperand(operand)) {
+    const option = getIndicatorOption(operand.indicator);
+    return option.requiresPeriod
+      ? `${operand.indicator} (${operand.period})`
+      : operand.indicator;
+  }
+
+  if (isValueOperand(operand)) {
+    return `${operand.value}`;
+  }
+
+  return "Bilinmeyen operand";
+}
+
+function getConditionLabel(condition: StrategyCondition): string {
+  return `${getOperandLabel(condition.left)} ${getOperatorLabel(
+    condition.operator
+  )} ${getOperandLabel(condition.right)}`;
 }
 
 export default function StrategiesScreen() {
   const { user } = useAuth();
 
-  const [strategies, setStrategies] = useState<
-    Strategy[]
-  >([]);
-
+  const [strategies, setStrategies] = useState<Strategy[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editingStrategy, setEditingStrategy] = useState<Strategy | null>(null);
+  const [strategyName, setStrategyName] = useState("");
+  const [draftConditions, setDraftConditions] = useState<StrategyCondition[]>([]);
 
-  const [modalVisible, setModalVisible] =
-    useState(false);
-
-  const [
-    editingStrategy,
-    setEditingStrategy,
-  ] = useState<Strategy | null>(null);
-
-  const [strategyName, setStrategyName] =
-    useState("");
-
-  const [
-    selectedIndicator,
-    setSelectedIndicator,
-  ] = useState<IndicatorOption>(indicators[0]);
-
-  const [
-    selectedOperator,
-    setSelectedOperator,
-  ] = useState<StrategyOperator>("<");
-
-  const [period, setPeriod] = useState(
-    indicators[0].defaultPeriod.toString()
+  const [leftIndicator, setLeftIndicator] = useState(
+    getIndicatorOption("RSI")
   );
-
-  const [targetValue, setTargetValue] =
-    useState(
-      indicators[0].defaultTarget.toString()
-    );
-
-  const [
-    draftConditions,
-    setDraftConditions,
-  ] = useState<StrategyCondition[]>([]);
+  const [leftPeriod, setLeftPeriod] = useState("14");
+  const [operator, setOperator] = useState<StrategyOperator>("<");
+  const [rightMode, setRightMode] = useState<RightMode>("value");
+  const [rightValue, setRightValue] = useState("30");
+  const [rightIndicator, setRightIndicator] = useState(
+    getIndicatorOption("EMA")
+  );
+  const [rightPeriod, setRightPeriod] = useState("20");
 
   useEffect(() => {
     if (!user?.uid) {
@@ -211,52 +173,61 @@ export default function StrategiesScreen() {
 
     setLoading(true);
 
-    const unsubscribe = subscribeToStrategies(
+    return subscribeToStrategies(
       user.uid,
-      (loadedStrategies) => {
-        setStrategies(loadedStrategies);
+      (items) => {
+        setStrategies(items);
         setLoading(false);
       },
       (error) => {
-        console.log(
-          "Stratejiler yüklenemedi:",
-          error
-        );
-
+        console.log("Stratejiler yüklenemedi:", error);
         setLoading(false);
-
-        Alert.alert(
-          "Yükleme Hatası",
-          "Stratejiler yüklenirken bir hata oluştu."
-        );
+        Alert.alert("Yükleme Hatası", "Stratejiler yüklenemedi.");
       }
     );
-
-    return unsubscribe;
   }, [user?.uid]);
 
-  const selectedOperatorLabel = useMemo(() => {
-    return getOperatorLabel(selectedOperator);
-  }, [selectedOperator]);
+  const preview = useMemo(() => {
+    const left = leftIndicator.requiresPeriod
+      ? `${leftIndicator.name} (${leftPeriod})`
+      : leftIndicator.name;
 
-  const resetConditionBuilder = () => {
-    const firstIndicator = indicators[0];
+    const right =
+      rightMode === "value"
+        ? rightValue || "0"
+        : rightIndicator.requiresPeriod
+          ? `${rightIndicator.name} (${rightPeriod})`
+          : rightIndicator.name;
 
-    setSelectedIndicator(firstIndicator);
-    setSelectedOperator("<");
-    setPeriod(
-      firstIndicator.defaultPeriod.toString()
-    );
-    setTargetValue(
-      firstIndicator.defaultTarget.toString()
-    );
+    return `${left} ${getOperatorLabel(operator)} ${right}`;
+  }, [
+    leftIndicator,
+    leftPeriod,
+    operator,
+    rightMode,
+    rightValue,
+    rightIndicator,
+    rightPeriod,
+  ]);
+
+  const resetBuilder = () => {
+    const defaultLeft = getIndicatorOption("RSI");
+    const defaultRight = getIndicatorOption("EMA");
+
+    setLeftIndicator(defaultLeft);
+    setLeftPeriod(defaultLeft.defaultPeriod.toString());
+    setOperator("<");
+    setRightMode("value");
+    setRightValue("30");
+    setRightIndicator(defaultRight);
+    setRightPeriod(defaultRight.defaultPeriod.toString());
   };
 
   const resetForm = () => {
     setEditingStrategy(null);
     setStrategyName("");
     setDraftConditions([]);
-    resetConditionBuilder();
+    resetBuilder();
   };
 
   const openCreateModal = () => {
@@ -264,224 +235,154 @@ export default function StrategiesScreen() {
     setModalVisible(true);
   };
 
-  const openEditModal = (
-    strategy: Strategy
-  ) => {
+  const openEditModal = (strategy: Strategy) => {
     setEditingStrategy(strategy);
     setStrategyName(strategy.name);
-
     setDraftConditions(
       strategy.conditions.map((condition) => ({
         ...condition,
+        left: { ...condition.left },
+        right: { ...condition.right },
       }))
     );
 
-    const firstCondition =
-      strategy.conditions[0];
+    const first = strategy.conditions[0];
 
-    if (firstCondition) {
-      setSelectedIndicator(
-        getIndicatorOption(
-          firstCondition.indicator
-        )
-      );
+    if (first) {
+      if (isIndicatorOperand(first.left)) {
+        const option = getIndicatorOption(first.left.indicator);
+        setLeftIndicator(option);
+        setLeftPeriod(first.left.period.toString());
+      }
 
-      setSelectedOperator(
-        firstCondition.operator
-      );
+      setOperator(first.operator);
 
-      setPeriod(
-        firstCondition.period.toString()
-      );
-
-      setTargetValue(
-        firstCondition.targetValue.toString()
-      );
+      if (isIndicatorOperand(first.right)) {
+        const option = getIndicatorOption(first.right.indicator);
+        setRightMode("indicator");
+        setRightIndicator(option);
+        setRightPeriod(first.right.period.toString());
+      } else if (isValueOperand(first.right)) {
+        setRightMode("value");
+        setRightValue(first.right.value.toString());
+      }
     } else {
-      resetConditionBuilder();
+      resetBuilder();
     }
 
     setModalVisible(true);
   };
 
   const closeModal = () => {
-    if (saving) {
-      return;
-    }
-
+    if (saving) return;
     setModalVisible(false);
     resetForm();
   };
 
-  const handleIndicatorSelect = (
-    indicator: IndicatorOption
-  ) => {
-    setSelectedIndicator(indicator);
+  const selectLeftIndicator = (item: IndicatorOption) => {
+    setLeftIndicator(item);
+    setLeftPeriod(item.defaultPeriod.toString());
+  };
 
-    setPeriod(
-      indicator.defaultPeriod.toString()
-    );
+  const selectRightIndicator = (item: IndicatorOption) => {
+    setRightIndicator(item);
+    setRightPeriod(item.defaultPeriod.toString());
+  };
 
-    setTargetValue(
-      indicator.defaultTarget.toString()
-    );
+  const validatePeriod = (
+    item: IndicatorOption,
+    periodText: string,
+    label: string
+  ): boolean => {
+    if (!item.requiresPeriod) return true;
+
+    const value = Number(periodText);
+
+    if (!Number.isInteger(value) || value <= 0) {
+      Alert.alert(
+        "Geçersiz Periyot",
+        `${label} sıfırdan büyük bir tam sayı olmalıdır.`
+      );
+      return false;
+    }
+
+    return true;
   };
 
   const addCondition = () => {
-    const parsedPeriod = Number(period);
-    const parsedTargetValue =
-      Number(targetValue);
-
-    if (
-      !Number.isFinite(parsedPeriod) ||
-      parsedPeriod <= 0
-    ) {
-      Alert.alert(
-        "Geçersiz Periyot",
-        "Periyot sıfırdan büyük bir sayı olmalıdır."
-      );
-
+    if (!validatePeriod(leftIndicator, leftPeriod, "Sol operand periyodu")) {
       return;
     }
 
     if (
-      !Number.isFinite(parsedTargetValue)
+      rightMode === "indicator" &&
+      !validatePeriod(
+        rightIndicator,
+        rightPeriod,
+        "Sağ operand periyodu"
+      )
     ) {
-      Alert.alert(
-        "Geçersiz Değer",
-        "Hedef değer geçerli bir sayı olmalıdır."
-      );
-
       return;
     }
 
-    const newCondition: StrategyCondition = {
+    const left = createIndicatorOperand(leftIndicator, leftPeriod);
+    let right: StrategyCondition["right"];
+
+    if (rightMode === "value") {
+      const parsedValue = Number(rightValue);
+
+      if (!Number.isFinite(parsedValue)) {
+        Alert.alert("Geçersiz Değer", "Geçerli bir sayısal değer yaz.");
+        return;
+      }
+
+      right = createValueOperand(parsedValue);
+    } else {
+      right = createIndicatorOperand(
+        rightIndicator,
+        rightPeriod
+      ) as StrategyCondition["right"];
+    }
+
+    const condition: StrategyCondition = {
       id: createConditionId(),
-      indicator: selectedIndicator.name,
-      period: parsedPeriod,
-      operator: selectedOperator,
-      targetValue: parsedTargetValue,
+      left,
+      operator,
+      right,
     };
 
-    setDraftConditions(
-      (currentConditions) => [
-        ...currentConditions,
-        newCondition,
-      ]
-    );
+    setDraftConditions((current) => [...current, condition]);
   };
 
-  const removeCondition = (
-    conditionId: string
-  ) => {
-    setDraftConditions(
-      (currentConditions) =>
-        currentConditions.filter(
-          (condition) =>
-            condition.id !== conditionId
-        )
-    );
-  };
+  const moveCondition = (index: number, direction: -1 | 1) => {
+    setDraftConditions((current) => {
+      const target = index + direction;
 
-  const moveConditionUp = (
-    conditionIndex: number
-  ) => {
-    if (conditionIndex <= 0) {
-      return;
-    }
-
-    setDraftConditions(
-      (currentConditions) => {
-        const updatedConditions = [
-          ...currentConditions,
-        ];
-
-        const previousCondition =
-          updatedConditions[
-            conditionIndex - 1
-          ];
-
-        updatedConditions[
-          conditionIndex - 1
-        ] =
-          updatedConditions[
-            conditionIndex
-          ];
-
-        updatedConditions[
-          conditionIndex
-        ] = previousCondition;
-
-        return updatedConditions;
+      if (target < 0 || target >= current.length) {
+        return current;
       }
-    );
+
+      const updated = [...current];
+      [updated[index], updated[target]] = [updated[target], updated[index]];
+      return updated;
+    });
   };
 
-  const moveConditionDown = (
-    conditionIndex: number
-  ) => {
-    setDraftConditions(
-      (currentConditions) => {
-        if (
-          conditionIndex >=
-          currentConditions.length - 1
-        ) {
-          return currentConditions;
-        }
-
-        const updatedConditions = [
-          ...currentConditions,
-        ];
-
-        const nextCondition =
-          updatedConditions[
-            conditionIndex + 1
-          ];
-
-        updatedConditions[
-          conditionIndex + 1
-        ] =
-          updatedConditions[
-            conditionIndex
-          ];
-
-        updatedConditions[
-          conditionIndex
-        ] = nextCondition;
-
-        return updatedConditions;
-      }
-    );
-  };
-
-  const handleSaveStrategy = async () => {
+  const saveStrategy = async () => {
     if (!user?.uid) {
-      Alert.alert(
-        "Oturum Hatası",
-        "Strateji kaydetmek için yeniden giriş yapmalısın."
-      );
-
+      Alert.alert("Oturum Hatası", "Yeniden giriş yapmalısın.");
       return;
     }
 
-    const trimmedName =
-      strategyName.trim();
+    const name = strategyName.trim();
 
-    if (!trimmedName) {
-      Alert.alert(
-        "Strateji Adı",
-        "Lütfen stratejin için bir ad yaz."
-      );
-
+    if (!name) {
+      Alert.alert("Strateji Adı", "Strateji adını yaz.");
       return;
     }
 
     if (draftConditions.length === 0) {
-      Alert.alert(
-        "Koşul Eksik",
-        "Stratejiyi kaydetmeden önce en az bir koşul eklemelisin."
-      );
-
+      Alert.alert("Koşul Eksik", "En az bir koşul eklemelisin.");
       return;
     }
 
@@ -489,108 +390,57 @@ export default function StrategiesScreen() {
       setSaving(true);
 
       if (editingStrategy) {
-        await updateStrategy(
-          user.uid,
-          editingStrategy.id,
-          {
-            name: trimmedName,
-            conditions: draftConditions,
-          }
-        );
-
-        Alert.alert(
-          "Strateji Güncellendi",
-          "Stratejide yaptığın değişiklikler kaydedildi."
-        );
-      } else {
-        await createStrategy(user.uid, {
-          name: trimmedName,
+        await updateStrategy(user.uid, editingStrategy.id, {
+          name,
           conditions: draftConditions,
         });
-
-        Alert.alert(
-          "Strateji Kaydedildi",
-          "Stratejin Firestore'a başarıyla kaydedildi."
-        );
+        Alert.alert("Başarılı", "Strateji güncellendi.");
+      } else {
+        await createStrategy(user.uid, {
+          name,
+          conditions: draftConditions,
+        });
+        Alert.alert("Başarılı", "Strateji kaydedildi.");
       }
 
       setModalVisible(false);
       resetForm();
     } catch (error) {
-      console.log(
-        "Strateji kaydetme hatası:",
-        error
-      );
-
-      const message =
-        error instanceof Error
-          ? error.message
-          : editingStrategy
-            ? "Strateji güncellenemedi."
-            : "Strateji kaydedilemedi.";
-
+      console.log("Strateji kayıt hatası:", error);
       Alert.alert(
-        editingStrategy
-          ? "Güncelleme Hatası"
-          : "Kayıt Hatası",
-        message
+        "Kayıt Hatası",
+        error instanceof Error ? error.message : "Strateji kaydedilemedi."
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const confirmDeleteStrategy = (
-    strategy: Strategy
-  ) => {
+  const removeStrategy = (strategy: Strategy) => {
     Alert.alert(
       "Stratejiyi Sil",
-      `"${strategy.name}" isimli stratejiyi silmek istediğine emin misin?`,
+      `"${strategy.name}" silinsin mi?`,
       [
-        {
-          text: "Vazgeç",
-          style: "cancel",
-        },
+        { text: "Vazgeç", style: "cancel" },
         {
           text: "Sil",
           style: "destructive",
-          onPress: () =>
-            handleDeleteStrategy(
-              strategy.id
-            ),
+          onPress: async () => {
+            if (!user?.uid) return;
+
+            try {
+              await deleteStrategy(user.uid, strategy.id);
+            } catch (error) {
+              console.log("Silme hatası:", error);
+              Alert.alert("Silme Hatası", "Strateji silinemedi.");
+            }
+          },
         },
       ]
     );
   };
 
-  const handleDeleteStrategy = async (
-    strategyId: string
-  ) => {
-    if (!user?.uid) {
-      return;
-    }
-
-    try {
-      await deleteStrategy(
-        user.uid,
-        strategyId
-      );
-    } catch (error) {
-      console.log(
-        "Strateji silme hatası:",
-        error
-      );
-
-      Alert.alert(
-        "Silme Hatası",
-        "Strateji silinemedi. Lütfen tekrar dene."
-      );
-    }
-  };
-
-  const handleStartScan = (
-    strategy: Strategy
-  ) => {
+  const startScan = (strategy: Strategy) => {
     router.push({
       pathname: "/result",
       params: {
@@ -600,346 +450,98 @@ export default function StrategiesScreen() {
     });
   };
 
+  const renderIndicatorChips = (
+    selected: IndicatorOption,
+    onSelect: (item: IndicatorOption) => void
+  ) => (
+    <View style={styles.wrap}>
+      {INDICATORS.map((item) => {
+        const active = item.name === selected.name;
+
+        return (
+          <Pressable
+            key={item.name}
+            style={[styles.chip, active && styles.chipActive]}
+            onPress={() => onSelect(item)}
+          >
+            <Text style={[styles.chipText, active && styles.chipTextActive]}>
+              {item.name}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
   return (
-    <SafeAreaView
-      style={styles.safeArea}
-      edges={["top"]}
-    >
+    <SafeAreaView style={styles.safeArea} edges={["top"]}>
       <ScrollView
-        contentContainerStyle={
-          styles.content
-        }
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.title}>
-          Stratejiler
-        </Text>
-
+        <Text style={styles.title}>Stratejiler</Text>
         <Text style={styles.subtitle}>
-          İndikatör koşullarını birleştir,
-          kendi tarama stratejini oluştur,
-          düzenle ve Firestore&apos;a
-          kaydet.
+          İndikatörleri sabit değerlerle veya başka indikatörlerle karşılaştır.
         </Text>
 
-        <Pressable
-          style={({ pressed }) => [
-            styles.createButton,
-            pressed && styles.pressed,
-          ]}
-          onPress={openCreateModal}
-        >
-          <View
-            style={
-              styles.createButtonIcon
-            }
-          >
-            <Ionicons
-              name="add"
-              size={21}
-              color="#ffffff"
-            />
-          </View>
-
-          <View
-            style={
-              styles.createButtonContent
-            }
-          >
-            <Text
-              style={
-                styles.createButtonTitle
-              }
-            >
-              Yeni Strateji Oluştur
-            </Text>
-
-            <Text
-              style={
-                styles.createButtonDescription
-              }
-            >
-              Teknik indikatör koşullarını
-              belirle
-            </Text>
-          </View>
-
-          <Ionicons
-            name="chevron-forward"
-            size={21}
-            color="#ffffff"
-          />
+        <Pressable style={styles.createButton} onPress={openCreateModal}>
+          <Ionicons name="add-circle-outline" size={22} color="#ffffff" />
+          <Text style={styles.createButtonText}>Yeni Strateji Oluştur</Text>
         </Pressable>
 
-        <View
-          style={styles.sectionHeader}
-        >
-          <View>
-            <Text
-              style={styles.sectionTitle}
-            >
-              Stratejilerim
-            </Text>
-
-            <Text
-              style={
-                styles.sectionDescription
-              }
-            >
-              Kaydedilen stratejilerini
-              düzenleyebilir veya silebilirsin
-            </Text>
-          </View>
-
-          {!loading && (
-            <View
-              style={styles.countBadge}
-            >
-              <Text
-                style={
-                  styles.countBadgeText
-                }
-              >
-                {strategies.length}
-              </Text>
-            </View>
-          )}
-        </View>
+        <Text style={styles.sectionTitle}>Stratejilerim</Text>
 
         {loading ? (
-          <View
-            style={styles.loadingCard}
-          >
-            <ActivityIndicator
-              size="large"
-              color="#111111"
-            />
-
-            <Text
-              style={styles.loadingText}
-            >
-              Stratejiler yükleniyor...
-            </Text>
+          <View style={styles.centerCard}>
+            <ActivityIndicator size="large" color="#111111" />
+            <Text style={styles.muted}>Stratejiler yükleniyor...</Text>
           </View>
         ) : strategies.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <View
-              style={styles.emptyIcon}
-            >
-              <Ionicons
-                name="options-outline"
-                size={31}
-                color="#111111"
-              />
-            </View>
-
-            <Text
-              style={styles.emptyTitle}
-            >
-              Henüz stratejin yok
-            </Text>
-
-            <Text
-              style={
-                styles.emptyDescription
-              }
-            >
-              İlk stratejini oluşturarak
-              teknik koşullarını
-              Firestore&apos;a
-              kaydedebilirsin.
-            </Text>
+          <View style={styles.centerCard}>
+            <Ionicons name="options-outline" size={34} color="#111111" />
+            <Text style={styles.emptyTitle}>Henüz stratejin yok</Text>
           </View>
         ) : (
           strategies.map((strategy) => (
-            <View
-              key={strategy.id}
-              style={styles.strategyCard}
-            >
-              <View
-                style={
-                  styles.strategyHeader
-                }
-              >
-                <View
-                  style={
-                    styles.strategyIcon
-                  }
-                >
-                  <Ionicons
-                    name="analytics-outline"
-                    size={22}
-                    color="#111111"
-                  />
-                </View>
-
-                <View
-                  style={
-                    styles.strategyIdentity
-                  }
-                >
-                  <Text
-                    style={
-                      styles.strategyName
-                    }
-                    numberOfLines={1}
-                  >
-                    {strategy.name}
-                  </Text>
-
-                  <Text
-                    style={
-                      styles.strategyConditionCount
-                    }
-                  >
-                    {
-                      strategy.conditions
-                        .length
-                    }{" "}
-                    koşul
+            <View key={strategy.id} style={styles.card}>
+              <View style={styles.cardHeader}>
+                <View style={styles.flex}>
+                  <Text style={styles.cardTitle}>{strategy.name}</Text>
+                  <Text style={styles.muted}>
+                    {strategy.conditions.length} koşul
                   </Text>
                 </View>
 
-                <View
-                  style={
-                    styles.cardActions
-                  }
+                <Pressable
+                  style={styles.iconButton}
+                  onPress={() => openEditModal(strategy)}
                 >
-                  <Pressable
-                    style={({
-                      pressed,
-                    }) => [
-                      styles.editButton,
-                      pressed &&
-                        styles.pressed,
-                    ]}
-                    onPress={() =>
-                      openEditModal(
-                        strategy
-                      )
-                    }
-                  >
-                    <Ionicons
-                      name="create-outline"
-                      size={19}
-                      color="#315efb"
-                    />
-                  </Pressable>
+                  <Ionicons name="create-outline" size={19} color="#315efb" />
+                </Pressable>
 
-                  <Pressable
-                    style={({
-                      pressed,
-                    }) => [
-                      styles.deleteButton,
-                      pressed &&
-                        styles.pressed,
-                    ]}
-                    onPress={() =>
-                      confirmDeleteStrategy(
-                        strategy
-                      )
-                    }
-                  >
-                    <Ionicons
-                      name="trash-outline"
-                      size={19}
-                      color="#c0392b"
-                    />
-                  </Pressable>
+                <Pressable
+                  style={styles.iconButton}
+                  onPress={() => removeStrategy(strategy)}
+                >
+                  <Ionicons name="trash-outline" size={19} color="#c0392b" />
+                </Pressable>
+              </View>
+
+              {strategy.conditions.map((condition, index) => (
+                <View key={condition.id} style={styles.condition}>
+                  <Text style={styles.conditionNumber}>{index + 1}</Text>
+                  <Text style={styles.conditionText}>
+                    {getConditionLabel(condition)}
+                  </Text>
                 </View>
-              </View>
-
-              <View
-                style={
-                  styles.conditionList
-                }
-              >
-                {strategy.conditions.map(
-                  (
-                    condition,
-                    index
-                  ) => (
-                    <View
-                      key={condition.id}
-                      style={
-                        styles.savedCondition
-                      }
-                    >
-                      <View
-                        style={
-                          styles.savedConditionNumber
-                        }
-                      >
-                        <Text
-                          style={
-                            styles.savedConditionNumberText
-                          }
-                        >
-                          {index + 1}
-                        </Text>
-                      </View>
-
-                      <View
-                        style={
-                          styles.savedConditionContent
-                        }
-                      >
-                        <Text
-                          style={
-                            styles.savedConditionTitle
-                          }
-                        >
-                          {
-                            condition.indicator
-                          }{" "}
-                          (
-                          {
-                            condition.period
-                          }
-                          )
-                        </Text>
-
-                        <Text
-                          style={
-                            styles.savedConditionDescription
-                          }
-                        >
-                          {getOperatorLabel(
-                            condition.operator
-                          )}{" "}
-                          {
-                            condition.targetValue
-                          }
-                        </Text>
-                      </View>
-                    </View>
-                  )
-                )}
-              </View>
+              ))}
 
               <Pressable
-                style={({ pressed }) => [
-                  styles.scanButton,
-                  pressed &&
-                    styles.pressed,
-                ]}
-                onPress={() =>
-                  handleStartScan(strategy)
-                }
+                style={styles.scanButton}
+                onPress={() => startScan(strategy)}
               >
-                <Ionicons
-                  name="scan-outline"
-                  size={18}
-                  color="#ffffff"
-                />
-
-                <Text
-                  style={
-                    styles.scanButtonText
-                  }
-                >
-                  Bu Stratejiyle Tara
-                </Text>
+                <Ionicons name="scan-outline" size={18} color="#ffffff" />
+                <Text style={styles.scanButtonText}>Bu Stratejiyle Tara</Text>
               </Pressable>
             </View>
           ))
@@ -952,542 +554,220 @@ export default function StrategiesScreen() {
         presentationStyle="pageSheet"
         onRequestClose={closeModal}
       >
-        <SafeAreaView
-          style={
-            styles.modalSafeArea
-          }
-          edges={["top", "bottom"]}
-        >
+        <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
           <KeyboardAvoidingView
-            style={
-              styles.modalKeyboardView
-            }
-            behavior={
-              Platform.OS === "ios"
-                ? "padding"
-                : undefined
-            }
+            style={styles.flex}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
           >
-            <View
-              style={styles.modalHeader}
-            >
-              <Pressable
-                style={
-                  styles.modalCloseButton
-                }
-                onPress={closeModal}
-                disabled={saving}
-              >
-                <Ionicons
-                  name="close"
-                  size={24}
-                  color="#111111"
-                />
+            <View style={styles.modalHeader}>
+              <Pressable style={styles.closeButton} onPress={closeModal}>
+                <Ionicons name="close" size={24} color="#111111" />
               </Pressable>
-
-              <Text
-                style={styles.modalTitle}
-              >
-                {editingStrategy
-                  ? "Stratejiyi Düzenle"
-                  : "Yeni Strateji"}
+              <Text style={styles.modalTitle}>
+                {editingStrategy ? "Stratejiyi Düzenle" : "Yeni Strateji"}
               </Text>
-
-              <View
-                style={
-                  styles.modalHeaderSpace
-                }
-              />
+              <View style={styles.closeButton} />
             </View>
 
             <ScrollView
-              contentContainerStyle={
-                styles.modalContent
-              }
+              contentContainerStyle={styles.modalContent}
               keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={
-                false
-              }
             >
-              {editingStrategy && (
-                <View
-                  style={
-                    styles.editInfoCard
-                  }
-                >
-                  <Ionicons
-                    name="create-outline"
-                    size={19}
-                    color="#315efb"
-                  />
-
-                  <Text
-                    style={
-                      styles.editInfoText
-                    }
-                  >
-                    Strateji üzerinde
-                    yaptığın değişiklikler
-                    Firestore&apos;da
-                    güncellenecek.
-                  </Text>
-                </View>
-              )}
-
-              <Text
-                style={styles.inputLabel}
-              >
-                Strateji adı
-              </Text>
-
+              <Text style={styles.label}>Strateji adı</Text>
               <TextInput
-                style={styles.textInput}
+                style={styles.input}
                 value={strategyName}
-                onChangeText={
-                  setStrategyName
-                }
-                placeholder="Örn. RSI ve EMA Stratejim"
+                onChangeText={setStrategyName}
+                placeholder="Örn. MACD ve Bollinger"
                 placeholderTextColor="#999999"
-                maxLength={60}
               />
 
-              <Text
-                style={styles.builderTitle}
-              >
-                Yeni koşul ekle
-              </Text>
+              <Text style={styles.builderTitle}>Sol operand</Text>
+              {renderIndicatorChips(leftIndicator, selectLeftIndicator)}
 
-              <Text
-                style={styles.inputLabel}
-              >
-                İndikatör
-              </Text>
-
-              <View
-                style={
-                  styles.chipContainer
-                }
-              >
-                {indicators.map(
-                  (indicator) => {
-                    const selected =
-                      selectedIndicator.name ===
-                      indicator.name;
-
-                    return (
-                      <Pressable
-                        key={
-                          indicator.name
-                        }
-                        style={[
-                          styles.chip,
-                          selected &&
-                            styles.selectedChip,
-                        ]}
-                        onPress={() =>
-                          handleIndicatorSelect(
-                            indicator
-                          )
-                        }
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            selected &&
-                              styles.selectedChipText,
-                          ]}
-                        >
-                          {
-                            indicator.name
-                          }
-                        </Text>
-                      </Pressable>
-                    );
-                  }
-                )}
-              </View>
-
-              <View
-                style={styles.inputRow}
-              >
-                <View
-                  style={
-                    styles.inputColumn
-                  }
-                >
-                  <Text
-                    style={
-                      styles.inputLabel
-                    }
-                  >
-                    Periyot
-                  </Text>
-
+              {leftIndicator.requiresPeriod && (
+                <>
+                  <Text style={styles.label}>Sol periyot</Text>
                   <TextInput
-                    style={
-                      styles.textInput
-                    }
-                    value={period}
-                    onChangeText={
-                      setPeriod
-                    }
+                    style={styles.input}
+                    value={leftPeriod}
+                    onChangeText={setLeftPeriod}
                     keyboardType="numeric"
-                    placeholder="14"
-                    placeholderTextColor="#999999"
                   />
-                </View>
+                </>
+              )}
 
-                <View
-                  style={
-                    styles.inputColumn
-                  }
+              <Text style={styles.builderTitle}>Operatör</Text>
+              <View style={styles.wrap}>
+                {OPERATORS.map((item) => {
+                  const active = item.value === operator;
+
+                  return (
+                    <Pressable
+                      key={item.value}
+                      style={[styles.chip, active && styles.operatorActive]}
+                      onPress={() => setOperator(item.value)}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          active && styles.operatorTextActive,
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.builderTitle}>Sağ operand</Text>
+              <View style={styles.modeRow}>
+                <Pressable
+                  style={[
+                    styles.modeButton,
+                    rightMode === "value" && styles.modeButtonActive,
+                  ]}
+                  onPress={() => setRightMode("value")}
                 >
                   <Text
-                    style={
-                      styles.inputLabel
-                    }
+                    style={[
+                      styles.modeText,
+                      rightMode === "value" && styles.modeTextActive,
+                    ]}
                   >
-                    Hedef değer
+                    Sabit değer
                   </Text>
+                </Pressable>
 
+                <Pressable
+                  style={[
+                    styles.modeButton,
+                    rightMode === "indicator" && styles.modeButtonActive,
+                  ]}
+                  onPress={() => setRightMode("indicator")}
+                >
+                  <Text
+                    style={[
+                      styles.modeText,
+                      rightMode === "indicator" && styles.modeTextActive,
+                    ]}
+                  >
+                    İndikatör
+                  </Text>
+                </Pressable>
+              </View>
+
+              {rightMode === "value" ? (
+                <>
+                  <Text style={styles.label}>Sayısal değer</Text>
                   <TextInput
-                    style={
-                      styles.textInput
-                    }
-                    value={targetValue}
-                    onChangeText={
-                      setTargetValue
-                    }
+                    style={styles.input}
+                    value={rightValue}
+                    onChangeText={setRightValue}
                     keyboardType="numbers-and-punctuation"
-                    placeholder="30"
-                    placeholderTextColor="#999999"
                   />
-                </View>
+                </>
+              ) : (
+                <>
+                  {renderIndicatorChips(
+                    rightIndicator,
+                    selectRightIndicator
+                  )}
+
+                  {rightIndicator.requiresPeriod && (
+                    <>
+                      <Text style={styles.label}>Sağ periyot</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={rightPeriod}
+                        onChangeText={setRightPeriod}
+                        keyboardType="numeric"
+                      />
+                    </>
+                  )}
+                </>
+              )}
+
+              <View style={styles.preview}>
+                <Text style={styles.previewLabel}>Koşul önizlemesi</Text>
+                <Text style={styles.previewText}>{preview}</Text>
               </View>
 
-              <Text
-                style={styles.inputLabel}
-              >
-                Koşul
-              </Text>
-
-              <View
-                style={
-                  styles.operatorContainer
-                }
-              >
-                {operators.map(
-                  (operator) => {
-                    const selected =
-                      selectedOperator ===
-                      operator.value;
-
-                    return (
-                      <Pressable
-                        key={
-                          operator.value
-                        }
-                        style={[
-                          styles.operatorButton,
-                          selected &&
-                            styles.selectedOperatorButton,
-                        ]}
-                        onPress={() =>
-                          setSelectedOperator(
-                            operator.value
-                          )
-                        }
-                      >
-                        <Text
-                          style={[
-                            styles.operatorButtonText,
-                            selected &&
-                              styles.selectedOperatorButtonText,
-                          ]}
-                        >
-                          {
-                            operator.label
-                          }
-                        </Text>
-                      </Pressable>
-                    );
-                  }
-                )}
-              </View>
-
-              <View
-                style={
-                  styles.conditionPreview
-                }
-              >
-                <Text
-                  style={
-                    styles.previewLabel
-                  }
-                >
-                  Koşul önizlemesi
-                </Text>
-
-                <Text
-                  style={
-                    styles.previewValue
-                  }
-                >
-                  {
-                    selectedIndicator.name
-                  }{" "}
-                  ({period})
-                  {"  "}
-                  {
-                    selectedOperatorLabel
-                  }
-                  {"  "}
-                  {targetValue}
-                </Text>
-              </View>
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.addConditionButton,
-                  pressed &&
-                    styles.pressed,
-                ]}
-                onPress={addCondition}
-              >
-                <Ionicons
-                  name="add-circle-outline"
-                  size={19}
-                  color="#111111"
-                />
-
-                <Text
-                  style={
-                    styles.addConditionButtonText
-                  }
-                >
-                  Koşulu Stratejiye Ekle
-                </Text>
+              <Pressable style={styles.secondaryButton} onPress={addCondition}>
+                <Ionicons name="add-circle-outline" size={19} color="#111111" />
+                <Text style={styles.secondaryButtonText}>Koşulu Ekle</Text>
               </Pressable>
 
-              <View
-                style={styles.draftHeader}
-              >
-                <Text
-                  style={
-                    styles.builderTitle
-                  }
-                >
-                  Strateji koşulları
-                </Text>
+              <Text style={styles.builderTitle}>
+                Strateji koşulları ({draftConditions.length})
+              </Text>
 
-                <Text
-                  style={
-                    styles.draftCount
-                  }
-                >
-                  {
-                    draftConditions.length
-                  }
-                </Text>
-              </View>
-
-              {draftConditions.length ===
-              0 ? (
-                <View
-                  style={
-                    styles.noConditionCard
-                  }
-                >
-                  <Text
-                    style={
-                      styles.noConditionCardText
-                    }
-                  >
-                    Henüz koşul
-                    eklenmedi.
-                  </Text>
+              {draftConditions.length === 0 ? (
+                <View style={styles.centerCard}>
+                  <Text style={styles.muted}>Henüz koşul eklenmedi.</Text>
                 </View>
               ) : (
-                draftConditions.map(
-                  (
-                    condition,
-                    index
-                  ) => (
-                    <View
-                      key={condition.id}
-                      style={
-                        styles.draftCondition
+                draftConditions.map((condition, index) => (
+                  <View key={condition.id} style={styles.draftCondition}>
+                    <Text style={styles.conditionNumber}>{index + 1}</Text>
+
+                    <Text style={[styles.conditionText, styles.flex]}>
+                      {getConditionLabel(condition)}
+                    </Text>
+
+                    <Pressable
+                      disabled={index === 0}
+                      style={styles.smallButton}
+                      onPress={() => moveCondition(index, -1)}
+                    >
+                      <Ionicons
+                        name="chevron-up"
+                        size={17}
+                        color={index === 0 ? "#bbbbbb" : "#555555"}
+                      />
+                    </Pressable>
+
+                    <Pressable
+                      disabled={index === draftConditions.length - 1}
+                      style={styles.smallButton}
+                      onPress={() => moveCondition(index, 1)}
+                    >
+                      <Ionicons
+                        name="chevron-down"
+                        size={17}
+                        color={
+                          index === draftConditions.length - 1
+                            ? "#bbbbbb"
+                            : "#555555"
+                        }
+                      />
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() =>
+                        setDraftConditions((current) =>
+                          current.filter((item) => item.id !== condition.id)
+                        )
                       }
                     >
-                      <View
-                        style={
-                          styles.draftConditionIndex
-                        }
-                      >
-                        <Text
-                          style={
-                            styles.draftConditionIndexText
-                          }
-                        >
-                          {index + 1}
-                        </Text>
-                      </View>
-
-                      <View
-                        style={
-                          styles.draftConditionContent
-                        }
-                      >
-                        <Text
-                          style={
-                            styles.draftConditionTitle
-                          }
-                        >
-                          {
-                            condition.indicator
-                          }{" "}
-                          (
-                          {
-                            condition.period
-                          }
-                          )
-                        </Text>
-
-                        <Text
-                          style={
-                            styles.draftConditionDescription
-                          }
-                        >
-                          {getOperatorLabel(
-                            condition.operator
-                          )}{" "}
-                          {
-                            condition.targetValue
-                          }
-                        </Text>
-                      </View>
-
-                      <View
-                        style={
-                          styles.conditionActions
-                        }
-                      >
-                        <Pressable
-                          style={[
-                            styles.orderButton,
-                            index === 0 &&
-                              styles.disabledOrderButton,
-                          ]}
-                          disabled={
-                            index === 0
-                          }
-                          onPress={() =>
-                            moveConditionUp(
-                              index
-                            )
-                          }
-                        >
-                          <Ionicons
-                            name="chevron-up"
-                            size={17}
-                            color={
-                              index === 0
-                                ? "#bbbbbb"
-                                : "#555555"
-                            }
-                          />
-                        </Pressable>
-
-                        <Pressable
-                          style={[
-                            styles.orderButton,
-                            index ===
-                              draftConditions.length -
-                                1 &&
-                              styles.disabledOrderButton,
-                          ]}
-                          disabled={
-                            index ===
-                            draftConditions.length -
-                              1
-                          }
-                          onPress={() =>
-                            moveConditionDown(
-                              index
-                            )
-                          }
-                        >
-                          <Ionicons
-                            name="chevron-down"
-                            size={17}
-                            color={
-                              index ===
-                              draftConditions.length -
-                                1
-                                ? "#bbbbbb"
-                                : "#555555"
-                            }
-                          />
-                        </Pressable>
-
-                        <Pressable
-                          style={
-                            styles.removeConditionButton
-                          }
-                          onPress={() =>
-                            removeCondition(
-                              condition.id
-                            )
-                          }
-                        >
-                          <Ionicons
-                            name="close-circle"
-                            size={22}
-                            color="#c0392b"
-                          />
-                        </Pressable>
-                      </View>
-                    </View>
-                  )
-                )
+                      <Ionicons name="close-circle" size={22} color="#c0392b" />
+                    </Pressable>
+                  </View>
+                ))
               )}
 
               <Pressable
-                style={({ pressed }) => [
-                  styles.saveButton,
-                  saving &&
-                    styles.disabledButton,
-                  pressed &&
-                    !saving &&
-                    styles.pressed,
-                ]}
-                onPress={
-                  handleSaveStrategy
-                }
+                style={[styles.saveButton, saving && styles.disabled]}
+                onPress={saveStrategy}
                 disabled={saving}
               >
                 {saving ? (
-                  <ActivityIndicator
-                    size="small"
-                    color="#ffffff"
-                  />
+                  <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
                   <>
-                    <Ionicons
-                      name={
-                        editingStrategy
-                          ? "save-outline"
-                          : "cloud-upload-outline"
-                      }
-                      size={19}
-                      color="#ffffff"
-                    />
-
-                    <Text
-                      style={
-                        styles.saveButtonText
-                      }
-                    >
+                    <Ionicons name="save-outline" size={19} color="#ffffff" />
+                    <Text style={styles.saveButtonText}>
                       {editingStrategy
                         ? "Değişiklikleri Kaydet"
                         : "Stratejiyi Kaydet"}
@@ -1504,288 +784,116 @@ export default function StrategiesScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#f5f6f8",
-  },
-
-  content: {
-    paddingHorizontal: 18,
-    paddingBottom: 30,
-  },
-
-  title: {
-    color: "#111111",
-    fontSize: 29,
-    fontWeight: "800",
-    marginTop: 8,
-  },
-
+  safeArea: { flex: 1, backgroundColor: "#f5f6f8" },
+  flex: { flex: 1 },
+  content: { padding: 18, paddingBottom: 30 },
+  title: { fontSize: 29, fontWeight: "800", color: "#111111" },
   subtitle: {
-    color: "#777777",
     fontSize: 14,
     lineHeight: 21,
+    color: "#777777",
     marginTop: 7,
-    marginBottom: 22,
+    marginBottom: 20,
   },
-
   createButton: {
-    minHeight: 88,
-    borderRadius: 19,
+    height: 58,
+    borderRadius: 16,
     backgroundColor: "#111111",
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 15,
-  },
-
-  createButtonIcon: {
-    width: 43,
-    height: 43,
-    borderRadius: 14,
-    backgroundColor: "#2c2c2c",
-    alignItems: "center",
     justifyContent: "center",
   },
-
-  createButtonContent: {
-    flex: 1,
-    marginHorizontal: 13,
-  },
-
-  createButtonTitle: {
+  createButtonText: {
     color: "#ffffff",
-    fontSize: 16,
     fontWeight: "700",
-  },
-
-  createButtonDescription: {
-    color: "#a8a8a8",
-    fontSize: 11,
-    marginTop: 4,
-  },
-
-  sectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 28,
-    marginBottom: 13,
-  },
-
-  sectionTitle: {
-    color: "#111111",
-    fontSize: 19,
-    fontWeight: "700",
-  },
-
-  sectionDescription: {
-    color: "#888888",
-    fontSize: 11,
-    marginTop: 3,
-    maxWidth: 270,
-  },
-
-  countBadge: {
-    minWidth: 31,
-    height: 31,
-    borderRadius: 11,
-    backgroundColor: "#e8e9ed",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 8,
-  },
-
-  countBadgeText: {
-    color: "#111111",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-
-  loadingCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#e6e6e6",
-    alignItems: "center",
-    paddingVertical: 38,
-  },
-
-  loadingText: {
-    color: "#777777",
-    fontSize: 12,
-    marginTop: 13,
-  },
-
-  emptyCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#e6e6e6",
-    alignItems: "center",
-    padding: 25,
-  },
-
-  emptyIcon: {
-    width: 62,
-    height: 62,
-    borderRadius: 20,
-    backgroundColor: "#f0f1f4",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 16,
-  },
-
-  emptyTitle: {
-    color: "#111111",
-    fontSize: 17,
-    fontWeight: "700",
-  },
-
-  emptyDescription: {
-    color: "#777777",
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: "center",
-    marginTop: 8,
-  },
-
-  strategyCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#e6e6e6",
-    padding: 16,
-    marginBottom: 13,
-  },
-
-  strategyHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  strategyIcon: {
-    width: 43,
-    height: 43,
-    borderRadius: 14,
-    backgroundColor: "#f0f1f4",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  strategyIdentity: {
-    flex: 1,
-    marginLeft: 12,
-  },
-
-  strategyName: {
-    color: "#111111",
-    fontSize: 16,
-    fontWeight: "700",
-  },
-
-  strategyConditionCount: {
-    color: "#888888",
-    fontSize: 11,
-    marginTop: 4,
-  },
-
-  cardActions: {
-    flexDirection: "row",
-    alignItems: "center",
     marginLeft: 8,
   },
-
-  editButton: {
+  sectionTitle: {
+    fontSize: 19,
+    fontWeight: "700",
+    color: "#111111",
+    marginTop: 26,
+    marginBottom: 12,
+  },
+  centerCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 16,
+    padding: 24,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#e5e5e5",
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    marginTop: 10,
+    color: "#111111",
+  },
+  muted: { fontSize: 11, color: "#888888", marginTop: 5 },
+  card: {
+    backgroundColor: "#ffffff",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#e5e5e5",
+    padding: 15,
+    marginBottom: 12,
+  },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  cardTitle: { fontSize: 16, fontWeight: "700", color: "#111111" },
+  iconButton: {
     width: 39,
     height: 39,
-    borderRadius: 13,
-    backgroundColor: "#edf1ff",
+    borderRadius: 12,
+    backgroundColor: "#f0f1f4",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 7,
+    marginLeft: 7,
   },
-
-  deleteButton: {
-    width: 39,
-    height: 39,
-    borderRadius: 13,
-    backgroundColor: "#fff0f0",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  conditionList: {
-    marginTop: 15,
-  },
-
-  savedCondition: {
+  condition: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#f6f6f7",
-    borderRadius: 13,
     padding: 10,
+    borderRadius: 12,
     marginBottom: 7,
   },
-
-  savedConditionNumber: {
-    width: 28,
+  conditionNumber: {
+    minWidth: 28,
     height: 28,
+    lineHeight: 28,
+    textAlign: "center",
     borderRadius: 9,
+    overflow: "hidden",
     backgroundColor: "#111111",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  savedConditionNumberText: {
     color: "#ffffff",
     fontSize: 11,
     fontWeight: "700",
+    marginRight: 9,
   },
-
-  savedConditionContent: {
-    flex: 1,
-    marginLeft: 10,
-  },
-
-  savedConditionTitle: {
+  conditionText: {
     color: "#111111",
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "600",
   },
-
-  savedConditionDescription: {
-    color: "#777777",
-    fontSize: 10,
-    marginTop: 3,
-  },
-
   scanButton: {
-    height: 48,
+    height: 47,
     borderRadius: 13,
     backgroundColor: "#111111",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 9,
+    marginTop: 4,
   },
-
   scanButtonText: {
     color: "#ffffff",
     fontSize: 13,
     fontWeight: "700",
     marginLeft: 7,
   },
-
-  modalSafeArea: {
-    flex: 1,
-    backgroundColor: "#f5f6f8",
-  },
-
-  modalKeyboardView: {
-    flex: 1,
-  },
-
   modalHeader: {
     height: 62,
     backgroundColor: "#ffffff",
@@ -1796,8 +904,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 16,
   },
-
-  modalCloseButton: {
+  closeButton: {
     width: 40,
     height: 40,
     borderRadius: 13,
@@ -1805,113 +912,33 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-
-  modalTitle: {
-    color: "#111111",
-    fontSize: 17,
-    fontWeight: "700",
-  },
-
-  modalHeaderSpace: {
-    width: 40,
-  },
-
-  modalContent: {
-    padding: 18,
-    paddingBottom: 35,
-  },
-
-  editInfoCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#eaf0ff",
-    borderRadius: 14,
-    padding: 13,
-    marginBottom: 18,
-  },
-
-  editInfoText: {
-    flex: 1,
-    color: "#4c5f91",
-    fontSize: 11,
-    lineHeight: 17,
-    marginLeft: 8,
-  },
-
-  inputLabel: {
+  modalTitle: { fontSize: 17, fontWeight: "700", color: "#111111" },
+  modalContent: { padding: 18, paddingBottom: 35 },
+  label: {
     color: "#555555",
     fontSize: 11,
     fontWeight: "600",
     marginBottom: 8,
   },
-
-  textInput: {
+  input: {
     height: 51,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: "#dddddd",
     backgroundColor: "#ffffff",
-    color: "#111111",
-    fontSize: 14,
     paddingHorizontal: 14,
+    color: "#111111",
+    marginBottom: 14,
   },
-
   builderTitle: {
     color: "#111111",
     fontSize: 18,
     fontWeight: "700",
-    marginTop: 25,
-    marginBottom: 13,
+    marginTop: 22,
+    marginBottom: 12,
   },
-
-  chipContainer: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginBottom: 15,
-  },
-
+  wrap: { flexDirection: "row", flexWrap: "wrap", marginBottom: 8 },
   chip: {
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: "#dedede",
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    marginRight: 7,
-    marginBottom: 7,
-  },
-
-  selectedChip: {
-    borderColor: "#111111",
-    backgroundColor: "#111111",
-  },
-
-  chipText: {
-    color: "#555555",
-    fontSize: 11,
-    fontWeight: "600",
-  },
-
-  selectedChipText: {
-    color: "#ffffff",
-  },
-
-  inputRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-
-  inputColumn: {
-    flex: 1,
-  },
-
-  operatorContainer: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginBottom: 13,
-  },
-
-  operatorButton: {
     borderRadius: 12,
     borderWidth: 1,
     borderColor: "#dedede",
@@ -1921,41 +948,35 @@ const styles = StyleSheet.create({
     marginRight: 7,
     marginBottom: 7,
   },
-
-  selectedOperatorButton: {
-    borderColor: "#315efb",
-    backgroundColor: "#eaf0ff",
+  chipActive: { backgroundColor: "#111111", borderColor: "#111111" },
+  chipText: { color: "#555555", fontSize: 11, fontWeight: "600" },
+  chipTextActive: { color: "#ffffff" },
+  operatorActive: { backgroundColor: "#eaf0ff", borderColor: "#315efb" },
+  operatorTextActive: { color: "#315efb" },
+  modeRow: { flexDirection: "row", marginBottom: 16 },
+  modeButton: {
+    flex: 1,
+    height: 45,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#dedede",
+    backgroundColor: "#ffffff",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 8,
   },
-
-  operatorButtonText: {
-    color: "#666666",
-    fontSize: 10,
-    fontWeight: "600",
-  },
-
-  selectedOperatorButtonText: {
-    color: "#315efb",
-  },
-
-  conditionPreview: {
+  modeButtonActive: { backgroundColor: "#111111", borderColor: "#111111" },
+  modeText: { color: "#666666", fontSize: 11, fontWeight: "700" },
+  modeTextActive: { color: "#ffffff" },
+  preview: {
     backgroundColor: "#eaf0ff",
     borderRadius: 14,
     padding: 14,
+    marginTop: 10,
   },
-
-  previewLabel: {
-    color: "#6476aa",
-    fontSize: 10,
-    marginBottom: 5,
-  },
-
-  previewValue: {
-    color: "#244db9",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-
-  addConditionButton: {
+  previewLabel: { color: "#6476aa", fontSize: 10, marginBottom: 5 },
+  previewText: { color: "#244db9", fontSize: 13, fontWeight: "700" },
+  secondaryButton: {
     height: 49,
     borderRadius: 13,
     borderWidth: 1,
@@ -1966,40 +987,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 12,
   },
-
-  addConditionButtonText: {
+  secondaryButtonText: {
     color: "#111111",
     fontSize: 12,
     fontWeight: "700",
     marginLeft: 7,
   },
-
-  draftHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  draftCount: {
-    color: "#777777",
-    fontSize: 12,
-    fontWeight: "700",
-    marginTop: 25,
-    marginBottom: 13,
-  },
-
-  noConditionCard: {
-    backgroundColor: "#eceef2",
-    borderRadius: 14,
-    alignItems: "center",
-    padding: 18,
-  },
-
-  noConditionCardText: {
-    color: "#777777",
-    fontSize: 12,
-  },
-
   draftCondition: {
     flexDirection: "row",
     alignItems: "center",
@@ -2007,48 +1000,10 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: "#e0e0e0",
-    padding: 11,
+    padding: 10,
     marginBottom: 8,
   },
-
-  draftConditionIndex: {
-    width: 31,
-    height: 31,
-    borderRadius: 10,
-    backgroundColor: "#111111",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  draftConditionIndexText: {
-    color: "#ffffff",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-
-  draftConditionContent: {
-    flex: 1,
-    marginLeft: 10,
-  },
-
-  draftConditionTitle: {
-    color: "#111111",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-
-  draftConditionDescription: {
-    color: "#777777",
-    fontSize: 10,
-    marginTop: 3,
-  },
-
-  conditionActions: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  orderButton: {
+  smallButton: {
     width: 29,
     height: 29,
     borderRadius: 9,
@@ -2057,16 +1012,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 4,
   },
-
-  disabledOrderButton: {
-    opacity: 0.45,
-  },
-
-  removeConditionButton: {
-    padding: 4,
-    marginLeft: 2,
-  },
-
   saveButton: {
     height: 54,
     borderRadius: 14,
@@ -2076,19 +1021,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 22,
   },
-
   saveButtonText: {
     color: "#ffffff",
     fontSize: 14,
     fontWeight: "700",
     marginLeft: 8,
   },
-
-  disabledButton: {
-    opacity: 0.55,
-  },
-
-  pressed: {
-    opacity: 0.7,
-  },
+  disabled: { opacity: 0.55 },
 });

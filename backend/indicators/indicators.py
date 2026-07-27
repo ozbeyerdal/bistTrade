@@ -2,6 +2,18 @@ from typing import Any
 
 import pandas as pd
 
+from indicators.bolinger import (
+    BollingerResult,
+    calculate_bollinger_bands,
+)
+from indicators.ema import calculate_ema
+from indicators.macd import (
+    MACDResult,
+    calculate_macd,
+)
+from indicators.rsi import calculate_rsi
+from indicators.sma import calculate_sma
+
 
 class IndicatorError(Exception):
     """Teknik indikatör hesaplama hatası."""
@@ -28,106 +40,6 @@ def round_optional(
         return None
 
     return round(numeric_value, digits)
-
-
-def calculate_sma(
-    close: pd.Series,
-    period: int,
-) -> pd.Series:
-    """
-    Basit hareketli ortalama hesaplar.
-
-    SMA = Son N kapanış fiyatının ortalaması
-    """
-
-    if period <= 0:
-        raise IndicatorError(
-            "SMA periyodu sıfırdan büyük olmalıdır."
-        )
-
-    return close.rolling(
-        window=period,
-        min_periods=period,
-    ).mean()
-
-
-def calculate_ema(
-    close: pd.Series,
-    period: int,
-) -> pd.Series:
-    """
-    Üssel hareketli ortalama hesaplar.
-    Son fiyatlara daha fazla ağırlık verir.
-    """
-
-    if period <= 0:
-        raise IndicatorError(
-            "EMA periyodu sıfırdan büyük olmalıdır."
-        )
-
-    return close.ewm(
-        span=period,
-        adjust=False,
-        min_periods=period,
-    ).mean()
-
-
-def calculate_rsi(
-    close: pd.Series,
-    period: int = 14,
-) -> pd.Series:
-    """
-    Wilder yöntemine yakın biçimde
-    Relative Strength Index hesaplar.
-
-    RSI 0 ile 100 arasında değer üretir.
-    """
-
-    if period <= 0:
-        raise IndicatorError(
-            "RSI periyodu sıfırdan büyük olmalıdır."
-        )
-
-    price_change = close.diff()
-
-    gains = price_change.clip(lower=0)
-    losses = -price_change.clip(upper=0)
-
-    average_gain = gains.ewm(
-        alpha=1 / period,
-        adjust=False,
-        min_periods=period,
-    ).mean()
-
-    average_loss = losses.ewm(
-        alpha=1 / period,
-        adjust=False,
-        min_periods=period,
-    ).mean()
-
-    relative_strength = (
-        average_gain / average_loss
-    )
-
-    rsi = 100 - (
-        100 / (1 + relative_strength)
-    )
-
-    # Fiyat yalnızca yükselmişse RSI 100 olur.
-    rsi = rsi.mask(
-        (average_loss == 0)
-        & (average_gain > 0),
-        100,
-    )
-
-    # Fiyat hiç değişmemişse nötr değer kullanılır.
-    rsi = rsi.mask(
-        (average_loss == 0)
-        & (average_gain == 0),
-        50,
-    )
-
-    return rsi
 
 
 def add_indicators(
@@ -175,6 +87,27 @@ def add_indicators(
         period=14,
     )
 
+    macd_result = calculate_macd(
+        close,
+        fast_period=12,
+        slow_period=26,
+        signal_period=9,
+    )
+
+    result["MACD"] = macd_result.macd
+    result["MACD_SIGNAL"] = macd_result.signal
+    result["MACD_HISTOGRAM"] = macd_result.histogram
+
+    bollinger_result = calculate_bollinger_bands(
+        close,
+        period=20,
+        standard_deviation=2.0,
+    )
+
+    result["BOLLINGER_UPPER_20"] = bollinger_result.upper
+    result["BOLLINGER_MIDDLE_20"] = bollinger_result.middle
+    result["BOLLINGER_LOWER_20"] = bollinger_result.lower
+
     return result
 
 
@@ -208,4 +141,37 @@ def get_latest_indicators(
         "ema26": round_optional(
             latest_row.get("EMA_26")
         ),
+        "macd": round_optional(
+            latest_row.get("MACD")
+        ),
+        "macdSignal": round_optional(
+            latest_row.get("MACD_SIGNAL")
+        ),
+        "macdHistogram": round_optional(
+            latest_row.get("MACD_HISTOGRAM")
+        ),
+        "bollingerUpper20": round_optional(
+            latest_row.get("BOLLINGER_UPPER_20")
+        ),
+        "bollingerMiddle20": round_optional(
+            latest_row.get("BOLLINGER_MIDDLE_20")
+        ),
+        "bollingerLower20": round_optional(
+            latest_row.get("BOLLINGER_LOWER_20")
+        ),
     }
+
+
+__all__ = [
+    "IndicatorError",
+    "BollingerResult",
+    "MACDResult",
+    "round_optional",
+    "calculate_sma",
+    "calculate_ema",
+    "calculate_rsi",
+    "calculate_macd",
+    "calculate_bollinger_bands",
+    "add_indicators",
+    "get_latest_indicators",
+]

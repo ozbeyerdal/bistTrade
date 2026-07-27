@@ -77,6 +77,50 @@ function isStrategyOperator(
   );
 }
 
+function isIndicatorOperand(
+  value: unknown
+): boolean {
+  if (
+    typeof value !== "object" ||
+    value === null
+  ) {
+    return false;
+  }
+
+  const operand = value as {
+    indicator?: unknown;
+    period?: unknown;
+  };
+
+  return (
+    typeof operand.indicator === "string" &&
+    operand.indicator.trim().length > 0 &&
+    typeof operand.period === "number" &&
+    Number.isFinite(operand.period) &&
+    operand.period > 0
+  );
+}
+
+function isValueOperand(
+  value: unknown
+): boolean {
+  if (
+    typeof value !== "object" ||
+    value === null
+  ) {
+    return false;
+  }
+
+  const operand = value as {
+    value?: unknown;
+  };
+
+  return (
+    typeof operand.value === "number" &&
+    Number.isFinite(operand.value)
+  );
+}
+
 function isStrategyCondition(
   value: unknown
 ): value is StrategyCondition {
@@ -89,21 +133,20 @@ function isStrategyCondition(
 
   const condition = value as {
     id?: unknown;
-    indicator?: unknown;
-    period?: unknown;
+    left?: unknown;
     operator?: unknown;
-    targetValue?: unknown;
+    right?: unknown;
   };
 
   return (
     typeof condition.id === "string" &&
-    typeof condition.indicator === "string" &&
-    typeof condition.period === "number" &&
-    Number.isFinite(condition.period) &&
-    condition.period > 0 &&
+    condition.id.trim().length > 0 &&
+    isIndicatorOperand(condition.left) &&
     isStrategyOperator(condition.operator) &&
-    typeof condition.targetValue === "number" &&
-    Number.isFinite(condition.targetValue)
+    (
+      isIndicatorOperand(condition.right) ||
+      isValueOperand(condition.right)
+    )
   );
 }
 

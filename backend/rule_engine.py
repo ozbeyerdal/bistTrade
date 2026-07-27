@@ -5,13 +5,18 @@ from dataclasses import dataclass
 import pandas as pd
 
 from indicators.indicators import (
+    calculate_bollinger_bands,
     calculate_ema,
+    calculate_macd,
     calculate_rsi,
     calculate_sma,
 )
 from models import (
     IndicatorMatch,
+    IndicatorOperand,
     StrategyCondition,
+    StrategyOperand,
+    ValueOperand,
 )
 
 
@@ -20,18 +25,34 @@ class RuleEngineError(Exception):
 
 
 @dataclass
+class OperandEvaluation:
+    """
+    Karşılaştırmaya hazırlanmış operand bilgisi.
+    """
+
+    label: str
+    series: pd.Series
+
+
+@dataclass
 class RuleEvaluation:
+    """
+    Tek bir strateji koşulunun değerlendirme sonucu.
+    """
+
     match: IndicatorMatch
     matched: bool
 
 
 def normalize_text(value: str) -> str:
     """
-    İndikatör adını karşılaştırmaya uygun hale getirir.
+    Metni karşılaştırmaya uygun standart biçime dönüştürür.
 
-    Örnek:
+    Örnekler:
     'RSI (14)' -> 'RSI14'
     'Kapanış Fiyatı' -> 'KAPANISFIYATI'
+    'MACD Signal' -> 'MACDSIGNAL'
+    'Bollinger Upper' -> 'BOLLINGERUPPER'
     """
 
     normalized = unicodedata.normalize(
@@ -45,7 +66,10 @@ def normalize_text(value: str) -> str:
         if not unicodedata.combining(character)
     )
 
-    normalized = normalized.replace("İ", "I")
+    normalized = normalized.replace(
+        "İ",
+        "I",
+    )
 
     return re.sub(
         pattern=r"[^A-Z0-9]",
@@ -58,13 +82,77 @@ def get_indicator_type(
     indicator_name: str,
 ) -> str:
     """
-    Frontend'den gelen indikatör adını
-    backend tarafından kullanılan tipe dönüştürür.
+    Frontend'den gelen indikatör adını backend'in kullandığı
+    standart indikatör türüne dönüştürür.
     """
 
     normalized = normalize_text(
         indicator_name
     )
+
+    # MACD alt türleri MACD kontrolünden önce yapılmalıdır.
+    # Aksi durumda MACD Signal da doğrudan MACD olarak algılanabilir.
+    macd_signal_aliases = {
+        "MACDSIGNAL",
+        "MACDSIGNALLINE",
+        "SIGNALLINE",
+        "SIGNAL",
+    }
+
+    if normalized in macd_signal_aliases:
+        return "MACD_SIGNAL"
+
+    macd_histogram_aliases = {
+        "MACDHISTOGRAM",
+        "MACDHIST",
+        "HISTOGRAM",
+        "HIST",
+    }
+
+    if normalized in macd_histogram_aliases:
+        return "MACD_HISTOGRAM"
+
+    macd_aliases = {
+        "MACD",
+        "MACDLINE",
+    }
+
+    if normalized in macd_aliases:
+        return "MACD"
+
+    bollinger_upper_aliases = {
+        "BOLLINGERUPPER",
+        "BOLLINGERUPPERBAND",
+        "UPPERBAND",
+        "BBUPPER",
+        "BBUPPERBAND",
+    }
+
+    if normalized in bollinger_upper_aliases:
+        return "BOLLINGER_UPPER"
+
+    bollinger_middle_aliases = {
+        "BOLLINGERMIDDLE",
+        "BOLLINGERMIDDLEBAND",
+        "MIDDLEBAND",
+        "BBMIDDLE",
+        "BBMIDDLEBAND",
+        "BOLLINGERSMA",
+    }
+
+    if normalized in bollinger_middle_aliases:
+        return "BOLLINGER_MIDDLE"
+
+    bollinger_lower_aliases = {
+        "BOLLINGERLOWER",
+        "BOLLINGERLOWERBAND",
+        "LOWERBAND",
+        "BBLOWER",
+        "BBLOWERBAND",
+    }
+
+    if normalized in bollinger_lower_aliases:
+        return "BOLLINGER_LOWER"
 
     if normalized.startswith("RSI"):
         return "RSI"
@@ -89,92 +177,300 @@ def get_indicator_type(
         return "CLOSE"
 
     raise RuleEngineError(
-        f"Desteklenmeyen indikatör: "
-        f"{indicator_name}"
+        f"Desteklenmeyen indikatör: {indicator_name}"
+    )
+
+
+def validate_period(
+    period: int,
+    indicator_name: str,
+) -> None:
+    """
+    Periyot kullanan indikatörlerde periyodun geçerli
+    olup olmadığını kontrol eder.
+    """
+
+    if period <= 0:
+        raise RuleEngineError(
+            f"{indicator_name} periyodu sıfırdan "
+            f"büyük olmalıdır."
+        )
+
+
+def get_indicator_label(
+    operand: IndicatorOperand,
+) -> str:
+    """
+    İndikatör operandı için kullanıcıya gösterilecek
+    açıklayıcı etiketi üretir.
+    """
+
+    indicator_type = get_indicator_type(
+        operand.indicator
+    )
+
+    if indicator_type == "CLOSE":
+        return "Kapanış fiyatı"
+
+    if indicator_type == "MACD":
+        return "MACD (12, 26, 9)"
+
+    if indicator_type == "MACD_SIGNAL":
+        return "MACD Signal (12, 26, 9)"
+
+    if indicator_type == "MACD_HISTOGRAM":
+        return "MACD Histogram (12, 26, 9)"
+
+    if indicator_type == "BOLLINGER_UPPER":
+        return (
+            f"Bollinger Upper "
+            f"({operand.period}, 2)"
+        )
+
+    if indicator_type == "BOLLINGER_MIDDLE":
+        return (
+            f"Bollinger Middle "
+            f"({operand.period})"
+        )
+
+    if indicator_type == "BOLLINGER_LOWER":
+        return (
+            f"Bollinger Lower "
+            f"({operand.period}, 2)"
+        )
+
+    return (
+        f"{indicator_type} "
+        f"({operand.period})"
     )
 
 
 def get_indicator_series(
     close: pd.Series,
-    condition: StrategyCondition,
+    operand: IndicatorOperand,
 ) -> pd.Series:
     """
-    Strateji koşuluna göre indikatör serisini hesaplar.
+    Bir indikatör operandı için pandas serisi oluşturur.
+
+    Desteklenen indikatörler:
+    - CLOSE
+    - RSI
+    - SMA
+    - EMA
+    - MACD
+    - MACD Signal
+    - MACD Histogram
+    - Bollinger Upper
+    - Bollinger Middle
+    - Bollinger Lower
     """
 
     indicator_type = get_indicator_type(
-        condition.indicator
+        operand.indicator
     )
 
+    numeric_close = pd.to_numeric(
+        close,
+        errors="coerce",
+    ).astype("float64")
+
     if indicator_type == "RSI":
+        validate_period(
+            period=operand.period,
+            indicator_name="RSI",
+        )
+
         return calculate_rsi(
-            close=close,
-            period=condition.period,
+            close=numeric_close,
+            period=operand.period,
         )
 
     if indicator_type == "SMA":
+        validate_period(
+            period=operand.period,
+            indicator_name="SMA",
+        )
+
         return calculate_sma(
-            close=close,
-            period=condition.period,
+            close=numeric_close,
+            period=operand.period,
         )
 
     if indicator_type == "EMA":
-        return calculate_ema(
-            close=close,
-            period=condition.period,
+        validate_period(
+            period=operand.period,
+            indicator_name="EMA",
         )
 
+        return calculate_ema(
+            close=numeric_close,
+            period=operand.period,
+        )
+
+    if indicator_type == "MACD":
+        macd_result = calculate_macd(
+            close=numeric_close,
+            fast_period=12,
+            slow_period=26,
+            signal_period=9,
+        )
+
+        return macd_result.macd
+
+    if indicator_type == "MACD_SIGNAL":
+        macd_result = calculate_macd(
+            close=numeric_close,
+            fast_period=12,
+            slow_period=26,
+            signal_period=9,
+        )
+
+        return macd_result.signal
+
+    if indicator_type == "MACD_HISTOGRAM":
+        macd_result = calculate_macd(
+            close=numeric_close,
+            fast_period=12,
+            slow_period=26,
+            signal_period=9,
+        )
+
+        return macd_result.histogram
+
+    if indicator_type in {
+        "BOLLINGER_UPPER",
+        "BOLLINGER_MIDDLE",
+        "BOLLINGER_LOWER",
+    }:
+        validate_period(
+            period=operand.period,
+            indicator_name="Bollinger",
+        )
+
+        bollinger_result = (
+            calculate_bollinger_bands(
+                close=numeric_close,
+                period=operand.period,
+                standard_deviation=2.0,
+            )
+        )
+
+        if indicator_type == "BOLLINGER_UPPER":
+            return bollinger_result.upper
+
+        if indicator_type == "BOLLINGER_MIDDLE":
+            return bollinger_result.middle
+
+        return bollinger_result.lower
+
     if indicator_type == "CLOSE":
-        return close.copy()
+        return numeric_close.copy()
 
     raise RuleEngineError(
-        f"{condition.indicator} hesaplanamadı."
+        f"{operand.indicator} hesaplanamadı."
+    )
+
+
+def get_operand_evaluation(
+    close: pd.Series,
+    operand: StrategyOperand,
+) -> OperandEvaluation:
+    """
+    Sağ veya sol operandı karşılaştırmaya hazır hâle getirir.
+
+    IndicatorOperand:
+        Hesaplanmış indikatör serisi üretir.
+
+    ValueOperand:
+        Close serisiyle aynı indekslere sahip sabit bir
+        sayısal seri üretir.
+    """
+
+    if isinstance(
+        operand,
+        IndicatorOperand,
+    ):
+        return OperandEvaluation(
+            label=get_indicator_label(
+                operand
+            ),
+            series=get_indicator_series(
+                close=close,
+                operand=operand,
+            ),
+        )
+
+    if isinstance(
+        operand,
+        ValueOperand,
+    ):
+        constant_series = pd.Series(
+            data=float(operand.value),
+            index=close.index,
+            dtype="float64",
+        )
+
+        return OperandEvaluation(
+            label=f"{operand.value:g}",
+            series=constant_series,
+        )
+
+    raise RuleEngineError(
+        "Desteklenmeyen operand türü."
     )
 
 
 def compare_values(
-    current_value: float,
-    previous_value: float | None,
-    target_value: float,
+    current_left: float,
+    previous_left: float | None,
+    current_right: float,
+    previous_right: float | None,
     operator: str,
 ) -> bool:
     """
-    Mevcut indikatör değerini hedef değerle karşılaştırır.
+    Sol ve sağ operand değerlerini verilen operatöre
+    göre karşılaştırır.
     """
 
     if operator == "<":
-        return current_value < target_value
+        return current_left < current_right
 
     if operator == "<=":
-        return current_value <= target_value
+        return current_left <= current_right
 
     if operator == ">":
-        return current_value > target_value
+        return current_left > current_right
 
     if operator == ">=":
-        return current_value >= target_value
+        return current_left >= current_right
 
     if operator == "==":
         return abs(
-            current_value - target_value
+            current_left - current_right
         ) < 0.0001
 
     if operator == "crossesAbove":
-        if previous_value is None:
+        if (
+            previous_left is None
+            or previous_right is None
+        ):
             return False
 
         return (
-            previous_value <= target_value
-            and current_value > target_value
+            previous_left <= previous_right
+            and current_left > current_right
         )
 
     if operator == "crossesBelow":
-        if previous_value is None:
+        if (
+            previous_left is None
+            or previous_right is None
+        ):
             return False
 
         return (
-            previous_value >= target_value
-            and current_value < target_value
+            previous_left >= previous_right
+            and current_left < current_right
         )
 
     raise RuleEngineError(
@@ -185,6 +481,11 @@ def compare_values(
 def get_operator_text(
     operator: str,
 ) -> str:
+    """
+    Operatörün kullanıcıya gösterilecek Türkçe
+    karşılığını döndürür.
+    """
+
     operator_names = {
         "<": "küçük",
         "<=": "küçük veya eşit",
@@ -201,57 +502,119 @@ def get_operator_text(
     )
 
 
+def prepare_comparison_data(
+    left_series: pd.Series,
+    right_series: pd.Series,
+) -> pd.DataFrame:
+    """
+    Sol ve sağ serileri aynı indeks üzerinde birleştirir.
+
+    Sonsuz ve NaN değerler çıkarılır. Böylece iki operand
+    aynı tarih için geçerli veriler üzerinden karşılaştırılır.
+    """
+
+    comparison_data = pd.concat(
+        [
+            left_series.rename("left"),
+            right_series.rename("right"),
+        ],
+        axis=1,
+        join="inner",
+    )
+
+    comparison_data = comparison_data.replace(
+        [
+            float("inf"),
+            float("-inf"),
+        ],
+        pd.NA,
+    )
+
+    return comparison_data.dropna()
+
+
 def evaluate_condition(
     close: pd.Series,
     condition: StrategyCondition,
 ) -> RuleEvaluation:
     """
-    Tek bir strateji koşulunu değerlendirir.
+    Tek bir v2 strateji koşulunu değerlendirir.
     """
 
-    series = get_indicator_series(
-        close=close,
-        condition=condition,
-    )
-
-    valid_series = series.dropna()
-
-    if valid_series.empty:
+    if close.empty:
         raise RuleEngineError(
-            f"{condition.indicator} için yeterli "
-            f"fiyat verisi bulunamadı. "
-            f"Periyot: {condition.period}"
+            "Fiyat verisi boş olduğu için "
+            "koşul değerlendirilemedi."
         )
 
-    current_value = float(
-        valid_series.iloc[-1]
+    left_evaluation = get_operand_evaluation(
+        close=close,
+        operand=condition.left,
     )
 
-    previous_value: float | None = None
+    right_evaluation = get_operand_evaluation(
+        close=close,
+        operand=condition.right,
+    )
 
-    if len(valid_series) >= 2:
-        previous_value = float(
-            valid_series.iloc[-2]
+    comparison_data = prepare_comparison_data(
+        left_series=left_evaluation.series,
+        right_series=right_evaluation.series,
+    )
+
+    if comparison_data.empty:
+        raise RuleEngineError(
+            f"{left_evaluation.label} ile "
+            f"{right_evaluation.label} karşılaştırması için "
+            f"yeterli veri bulunamadı."
+        )
+
+    current_left = float(
+        comparison_data["left"].iloc[-1]
+    )
+
+    current_right = float(
+        comparison_data["right"].iloc[-1]
+    )
+
+    previous_left: float | None = None
+    previous_right: float | None = None
+
+    if len(comparison_data) >= 2:
+        previous_left = float(
+            comparison_data["left"].iloc[-2]
+        )
+
+        previous_right = float(
+            comparison_data["right"].iloc[-2]
         )
 
     matched = compare_values(
-        current_value=current_value,
-        previous_value=previous_value,
-        target_value=condition.targetValue,
+        current_left=current_left,
+        previous_left=previous_left,
+        current_right=current_right,
+        previous_right=previous_right,
         operator=condition.operator,
     )
 
-    indicator_label = (
-        f"{condition.indicator} "
-        f"({condition.period})"
+    operator_text = get_operator_text(
+        condition.operator
     )
 
     description = (
-        f"{indicator_label} değeri "
-        f"{current_value:.2f}; hedef "
-        f"{condition.targetValue:.2f}. "
-        f"Koşul: "
-        f"{get_operator_text(condition.operator)}."
+        f"{left_evaluation.label} değeri "
+        f"{current_left:.4f}; "
+        f"{right_evaluation.label} değeri "
+        f"{current_right:.4f}. "
+        f"Koşul: {left_evaluation.label} "
+        f"{operator_text} "
+        f"{right_evaluation.label}."
+    )
+
+    indicator_label = (
+        f"{left_evaluation.label} "
+        f"{condition.operator} "
+        f"{right_evaluation.label}"
     )
 
     return RuleEvaluation(
@@ -260,10 +623,13 @@ def evaluate_condition(
             indicator=indicator_label,
             matched=matched,
             currentValue=round(
-                current_value,
+                current_left,
                 4,
             ),
-            targetValue=condition.targetValue,
+            targetValue=round(
+                current_right,
+                4,
+            ),
             description=description,
         ),
     )
@@ -279,9 +645,13 @@ def evaluate_strategy(
     list[IndicatorMatch],
 ]:
     """
-    Bir hissenin tüm strateji koşullarını değerlendirir.
+    Bir hissenin bütün strateji koşullarını değerlendirir.
 
-    Tüm koşullar sağlanırsa overall_match True olur.
+    Bütün koşullar sağlanırsa overall_match True olur.
+
+    Score:
+        Sağlanan koşul sayısının toplam koşul sayısına
+        oranının yüzde karşılığıdır.
     """
 
     if not conditions:
@@ -292,11 +662,13 @@ def evaluate_strategy(
     evaluations: list[RuleEvaluation] = []
 
     for condition in conditions:
+        evaluation = evaluate_condition(
+            close=close,
+            condition=condition,
+        )
+
         evaluations.append(
-            evaluate_condition(
-                close=close,
-                condition=condition,
-            )
+            evaluation
         )
 
     matched_count = sum(
@@ -305,7 +677,9 @@ def evaluate_strategy(
         if evaluation.matched
     )
 
-    total_count = len(evaluations)
+    total_count = len(
+        evaluations
+    )
 
     score = round(
         matched_count
