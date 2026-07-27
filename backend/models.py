@@ -20,12 +20,19 @@ StrategyOperator = Literal[
 
 class IndicatorOperand(BaseModel):
     type: Literal["indicator"]
-    indicator: str
-    period: int = Field(gt=0)
+
+    indicator: str = Field(
+        min_length=1
+    )
+
+    period: int = Field(
+        gt=0
+    )
 
 
 class ValueOperand(BaseModel):
     type: Literal["value"]
+
     value: float
 
 
@@ -40,7 +47,9 @@ StrategyOperand = Union[
 # ==========================================================
 
 class StrategyCondition(BaseModel):
-    id: str
+    id: str = Field(
+        min_length=1
+    )
 
     left: IndicatorOperand
 
@@ -50,18 +59,32 @@ class StrategyCondition(BaseModel):
 
 
 class ScanRequest(BaseModel):
-    userId: str = Field(min_length=1)
-    strategyId: str = Field(min_length=1)
-    strategyName: str = Field(min_length=1)
-    conditions: list[StrategyCondition]
+    userId: str = Field(
+        min_length=1
+    )
+
+    strategyId: str = Field(
+        min_length=1
+    )
+
+    strategyName: str = Field(
+        min_length=1
+    )
+
+    conditions: list[
+        StrategyCondition
+    ] = Field(
+        min_length=1
+    )
 
 
 # ==========================================================
-# Scan Result
+# Indicator Match
 # ==========================================================
 
 class IndicatorMatch(BaseModel):
     indicator: str
+
     matched: bool
 
     currentValue: float
@@ -71,18 +94,33 @@ class IndicatorMatch(BaseModel):
     description: str
 
 
+# ==========================================================
+# Scan Result
+# ==========================================================
+
 class ScanResult(BaseModel):
     symbol: str
 
     company: str
 
-    score: int = Field(ge=0, le=100)
+    score: int = Field(
+        ge=0,
+        le=100,
+    )
 
-    backtestScore: int = Field(ge=0, le=100)
+    backtestScore: int = Field(
+        ge=0,
+        le=100,
+    )
 
-    winRate: float = Field(ge=0, le=100)
+    winRate: float = Field(
+        ge=0,
+        le=100,
+    )
 
-    signalCount: int = Field(ge=0)
+    signalCount: int = Field(
+        ge=0
+    )
 
     risk: Literal[
         "Düşük",
@@ -92,17 +130,42 @@ class ScanResult(BaseModel):
 
     matchedIndicators: list[str]
 
-    indicatorMatches: list[IndicatorMatch]
+    indicatorMatches: list[
+        IndicatorMatch
+    ]
 
+
+# ==========================================================
+# Scan Response
+# ==========================================================
 
 class ScanResponse(BaseModel):
     strategyId: str
 
     strategyName: str
 
-    scannedStockCount: int
+    # Tarama için hazırlanmış toplam hisse sayısı.
+    totalStockCount: int = Field(
+        ge=0
+    )
 
-    matchedStockCount: int
+    # Piyasa verisi başarıyla alınarak
+    # strateji değerlendirmesi yapılan hisse sayısı.
+    scannedStockCount: int = Field(
+        ge=0
+    )
+
+    # Veri indirme, indikatör veya backtest hatası
+    # nedeniyle taranamayan hisse sayısı.
+    failedStockCount: int = Field(
+        ge=0
+    )
+
+    # Güncel strateji koşullarını tamamen
+    # karşılayan hisse sayısı.
+    matchedStockCount: int = Field(
+        ge=0
+    )
 
     backtestPeriod: str
 
