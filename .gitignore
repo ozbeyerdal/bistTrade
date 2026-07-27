@@ -54,3 +54,22 @@ serviceAccountKey.json
 
 # Logs
 *.log
+
+# ==========================
+# Python Backend
+# ==========================
+
+# Virtual environments
+venv/
+.venv/
+backend/venv/
+backend/.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Market cache
+backend/cache/
+cache/
+*.json.gz
