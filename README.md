@@ -1,50 +1,57 @@
-# Welcome to your Expo app 👋
+bistTrade
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A mobile app for technical analysis of Borsa Istanbul (BIST) stocks. Users build their own trading strategies from technical indicators, scan the BIST 500 for stocks that match, and see how each strategy would have performed in the past.
 
-## Get started
+Features
+User accounts: registration, login, email verification and password reset with Firebase Authentication; user data stored in Firestore
+Strategy builder: define rule-based strategies by combining indicators and comparison operators
+Technical indicators: SMA, EMA, RSI, MACD and Bollinger Bands
+Strategy scanner: scans BIST 500 stocks in parallel and lists the ones that match the strategy
+Backtesting: tests each signal on historical prices and reports price change and success rate
+Tech Stack
+Layer	Technologies
+Mobile app	React Native (Expo), TypeScript, Expo Router
+Authentication and database	Firebase Authentication, Firestore
+Backend API	Python, FastAPI, Uvicorn, Pydantic
+Market data and analysis	yfinance, pandas
+Architecture
+React Native app  ──REST──>  FastAPI backend  ──>  yfinance (market data)
+       │                          │
+   Firebase Auth             pandas: indicators, rule engine,
+   + Firestore               scanner, backtest engine
+Project Structure
+├── app/            Screens (Expo Router): auth flow, strategies, scan results, profile
+├── components/     Reusable UI components
+├── contexts/       Authentication context
+├── services/       API and Firebase service layer
+└── backend/
+    ├── main.py         FastAPI endpoints (/stocks, /market-data/{symbol}, /scan)
+    ├── market_data.py  Downloads and caches price history with yfinance
+    ├── indicators/     SMA, EMA, RSI, MACD, Bollinger Bands
+    ├── rules/          Rule evaluation and comparison operators
+    ├── scanner/        Parallel BIST 500 scanner and scoring
+    └── backtest/       Historical signal testing
+How to Run
 
-1. Install dependencies
+Backend
 
-   ```bash
-   npm install
-   ```
+bash
+cd backend
+python -m venv venv
+source venv/bin/activate      # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn main:app --reload
 
-2. Start the app
+The API documentation opens at http://localhost:8000/docs.
 
-   ```bash
-   npx expo start
-   ```
+Mobile app
 
-In the output, you'll find options to open the app in a
+bash
+npm install
+npx expo start
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+Open the app with Expo Go, or in an Android or iOS emulator.
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+Author
 
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Erdal Deniz Özbey: GitHub · LinkedIn
